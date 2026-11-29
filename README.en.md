@@ -4,6 +4,8 @@
 
 A Blender animation add-on that helps you attach musical-instrument performance animations to characters.
 
+**Website, downloads and tutorials: <https://musicdoll.online>**
+
 ## How it came to be
 
 We used to maintain a separate Blender add-on for each instrument: a guitar add-on, a piano add-on, a violin add-on, and so on.
