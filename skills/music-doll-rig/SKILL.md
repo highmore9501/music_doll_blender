@@ -1,6 +1,6 @@
 ---
 name: music-doll-rig
-description: 改造 MusicDoll 演奏者骨架（Blender .blend）：先把场景单位改成 0.01 米、把骨骼与网格放大并应用缩放（让 scale 都是 1.0，进 Unreal 尺寸才正确），再认链、造 MCH 主骨、把手臂/手指/腿的 Z 朝向对齐到规则方向、做 3% 拱形、加 IK 与复制旋转，最后补一条「腰→胸→颈」IK + 头部朝向控制链（Head_Control / Look_At 两个独立控件），三组断言验收，并把改造进度写回文件里的文本块。当用户说「改造这个模型的骨骼」「这个骨架的 IK 不对 / 手臂朝向不统一」「把手指（或腿）的朝向按规则改一下」「接手一个没改完的模型」「单位改成厘米 / 缩放应用一下」「给人物加一个控制上半身和头部的控件」时使用。
+description: 改造 MusicDoll 演奏者骨架（Blender .blend）：先把场景单位改成 0.01 米、把骨骼与网格放大并应用缩放（让 scale 都是 1.0，进 Unreal 尺寸才正确），再认链、造 MCH 主骨、把手臂/手指/腿的 Z 朝向对齐到规则方向、做 3% 拱形、加 IK 与复制旋转，最后补一条「腰→胸→颈」IK + 头部朝向控制链（Head_Control / Look_At 两个独立控件），三组断言验收，并把改造进度写回文件里的文本块。当用户说「改造这个模型的骨骼」「这个骨架的 IK 不对 / 手臂朝向不统一」「把手指（或腿）的朝向按规则改一下」「接手一个没改完的模型」「单位改成厘米 / 缩放应用一下」「给人物加一个控制上半身和头部的控件」时使用。English trigger phrases — "rig this character for MusicDoll", "the arm / finger axes point the wrong way", "the units or scale are wrong", "take over a half-finished rig", "add upper-body and head controls".
 ---
 
 # MusicDoll 演奏者骨骼改造

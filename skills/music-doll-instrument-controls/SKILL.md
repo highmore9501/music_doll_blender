@@ -1,6 +1,6 @@
 ---
 name: music-doll-instrument-controls
-description: 给已经用 music-doll-rig 改造过的演奏者安装 MusicDoll 乐器控件（MusicDoll 初始化 → 乐器 setup all objects → 先把 controller_root 跟到人物颈骨/胸骨/指定锚点 → 再把实际控件的位置/旋转对齐到 test 控件 → 替换人物约束里的 test 引用 → 有头部控件的乐器顺手搭「颈 IK + 头骨复制旋转 + Track_To」的上半身朝向链 → 验收并清理）。内置 StringFlow 提琴、KeyRipple 钢琴、ZhengDrift 古筝、BeatBloom 架子鼓、FretDance 吉他、BellowsPulse 手风琴适配器。当用户说「让这个模型演奏某种 MusicDoll 乐器」「给米娅装一套小提琴/钢琴/古筝/架子鼓/吉他/手风琴控件」「把 test 控件换成真正的乐器控件」「给演奏者加上半身 / 头部控制链」时使用。
+description: 给已经用 music-doll-rig 改造过的演奏者安装 MusicDoll 乐器控件（MusicDoll 初始化 → 乐器 setup all objects → 先把 controller_root 跟到人物颈骨/胸骨/指定锚点 → 再把实际控件的位置/旋转对齐到 test 控件 → 替换人物约束里的 test 引用 → 有头部控件的乐器顺手搭「颈 IK + 头骨复制旋转 + Track_To」的上半身朝向链 → 验收并清理）。内置 StringFlow 提琴、KeyRipple 钢琴、ZhengDrift 古筝、BeatBloom 架子鼓、FretDance 吉他、BellowsPulse 手风琴适配器。当用户说「让这个模型演奏某种 MusicDoll 乐器」「给米娅装一套小提琴/钢琴/古筝/架子鼓/吉他/手风琴控件」「把 test 控件换成真正的乐器控件」「给演奏者加上半身 / 头部控制链」时使用。English trigger phrases — "install violin / piano / drums / guitar / accordion controls on this performer", "swap the test controls for the real instrument controls", "add the upper-body and head chain", "make this model play a MusicDoll instrument".
 ---
 
 # MusicDoll 乐器控件安装

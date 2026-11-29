@@ -1,6 +1,6 @@
 ---
 name: music-doll-export-to-fbx
-description: 把 MusicDoll 的演奏者 / 乐器 / 零配件导出成一组 fbx，供 Unreal 组装整个人物：先过「单位 0.01 米 + 骨架在原点」闸门，再把每个 mesh 分成「骨骼网格 / 带形态键的部件 / 普通部件」，判出它的真实父级（世界原点还是某根骨），烘焙到各自的导出空间，一个 fbx 一个部件，写一份 manifest.json 记录每个 fbx 要挂到哪儿，再写一份 rig.json 记下这个演奏者身上的约束（IK 链、复制旋转权重、骨↔控件对应）和数据文件路径，顺带把用到的贴图导成 png；最后把这批 fbx 导回 Blender 逐顶点验收。当用户说「导出 fbx」「导到 Unreal」「把这套鼓导出去」「准备进 UE 的资产」「把模型拆成 fbx」时使用。
+description: 把 MusicDoll 的演奏者 / 乐器 / 零配件导出成一组 fbx，供 Unreal 组装整个人物：先过「单位 0.01 米 + 骨架在原点」闸门，再把每个 mesh 分成「骨骼网格 / 带形态键的部件 / 普通部件」，判出它的真实父级（世界原点还是某根骨），烘焙到各自的导出空间，一个 fbx 一个部件，写一份 manifest.json 记录每个 fbx 要挂到哪儿，再写一份 rig.json 记下这个演奏者身上的约束（IK 链、复制旋转权重、骨↔控件对应）和数据文件路径，顺带把用到的贴图导成 png；最后把这批 fbx 导回 Blender 逐顶点验收。当用户说「导出 fbx」「导到 Unreal」「把这套鼓导出去」「准备进 UE 的资产」「把模型拆成 fbx」时使用。English trigger phrases — "export this performer for Unreal", "one fbx per part with a manifest", "prepare the assets for UE", "why is the scale wrong after export", "split the model into fbx".
 ---
 
 # MusicDoll 导出 FBX

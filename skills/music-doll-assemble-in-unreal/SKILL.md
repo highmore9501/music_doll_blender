@@ -1,6 +1,6 @@
 ---
 name: music-doll-assemble-in-unreal
-description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 BB_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的乐手的图表搬过来、**按导出包里的 rig.json 逐条复现这个人物自己的约束**（IK 链长与链骨、分轴复制旋转的权重、目标里没有的骨要删节点），最后导入演奏者数据、生成一遍动画并逐条对账验收。钢琴（KeyRipple，KR_ 前缀）同样适用，差异见 13b。装配属于纯资产/序列操作，优先在 `-nullrhi` 无头模式下做，只有需要作者目检时才切到有渲染的模式。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」「为什么抄过来的 IK 不对」时使用。
+description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 BB_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的乐手的图表搬过来、**按导出包里的 rig.json 逐条复现这个人物自己的约束**（IK 链长与链骨、分轴复制旋转的权重、目标里没有的骨要删节点），最后导入演奏者数据、生成一遍动画并逐条对账验收。钢琴（KeyRipple，KR_ 前缀）同样适用，差异见 13b。装配属于纯资产/序列操作，优先在 `-nullrhi` 无头模式下做，只有需要作者目检时才切到有渲染的模式。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」「为什么抄过来的 IK 不对」时使用。English trigger phrases — "assemble the performer in Unreal", "build the BB_ hierarchy", "create the Control Rigs and bind the sequence", "the new player has no controls / won't animate", "copy another character's rig over".
 ---
 
 # 在 Unreal 里组装 MusicDoll 演奏者
