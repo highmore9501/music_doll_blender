@@ -71,25 +71,35 @@ The add-on panel is for people: click a button, pose a hand, save a state. Turni
 | `music-doll-rig` | Skeleton rework | Sets scene units to 0.01 m, scales skeleton and meshes 100× and applies the scale; then identifies bone chains, builds MCH master bones, aligns the Z axis of arms / fingers / legs to the shared convention, adds the 3% arch, IK and copy-rotation; finally a waist→chest→neck IK with a head-orientation control chain. Three assertion groups verify it, and progress is written back into a text block so whoever takes over can continue |
 | `music-doll-instrument-controls` | Instrument controls | MusicDoll init → instrument setup all objects → make `controller_root` follow the neck bone, chest bone or a given anchor → align real controls to the test controls → repoint the performer's constraints → add the upper-body chain for instruments that ship a head control → verify and clean up. Adapters are bundled for piano, guzheng, drums, guitar, accordion and violin |
 | `music-doll-export-to-fbx` | Export for Unreal | Passes a "units 0.01 m + armature at origin" gate, sorts every mesh into skeletal mesh / shape-key part / plain part, resolves its real parent (world origin or a specific bone), bakes it into the matching export space, writes one fbx per part, and records where each fbx belongs in `manifest.json`. Finally it imports the batch back into Blender and verifies vertex by vertex |
+| `music-doll-assemble-in-unreal` | Assemble in Unreal | Builds the exported fbx into a `BB_` hierarchy (body / instrument / sticks / stool, materials wired to the MMD master material), generates two Control Rigs from the skeletal meshes, binds them in Sequencer, initialises controls and the bone-control map, copies over the graphs of an already-tuned player of the same instrument, replays that character's own constraints from the exported `rig.json`, then imports the performer data, generates animation once and reconciles every item |
 
-The full chain looks like this, and every step has its own acceptance checks — if one fails you shouldn't move on:
+The full chain looks like this, and every step has its own acceptance checks — if one fails you shouldn't move on. Note that step 3 **has to be done by a human**:
 
 ```
 raw model (MMD / Daz / game rip)
-  │  music-doll-rig
+  │  ① music-doll-rig · agent
   ▼
-reworked skeleton + test controls (progress block DONE)
-  │  music-doll-instrument-controls
+reworked skeleton + test controls (DONE)
+  │  ② music-doll-instrument-controls · agent
   ▼
-playable performer .blend (instrument controls + upper-body / head chain)
-  │  music-doll-export-to-fbx
+performer .blend with instrument controls
+  │  ③ human: set the base pose, record it into the panel,
+  │     measure the instrument geometry      ← the only human-only step
   ▼
-a set of fbx + manifest.json  ──▶  Unreal (assemble the performer from the manifest)
+performer .blend with a recorded base pose
+  │  ④ music-doll-export-to-fbx · agent
+  ▼
+a set of fbx + manifest.json
+  │  ⑤ music-doll-assemble-in-unreal · agent
+  ▼
+a performer that animates inside Unreal
 ```
 
-The last step, assembling the performer inside Unreal, is still being built.
+Step ③ stays manual because a base pose is "how this person stands or sits, and where the instrument sits" — aesthetic and on-the-spot judgement. Recording goes through the panel's read-out (`_read_ctrl` in each `<instrument>/state.py`) and the measurements are of real geometry. What an agent can do around that step is **check before and after** — units, scale and parent-inverse before going in; whether the base values landed and no stale parent offsets remain afterwards — plus hand the human a short checklist. It shouldn't pose the character for you.
 
-The skill packages live under `skills/` in this repository — one folder per skill, holding `SKILL.md` (criteria, measured numbers, pitfalls, full commands) plus a `scripts/` directory. To use them, link the folder into your agent's skills directory (`~/.dsh/skills/` on this machine); a symlink is the easiest, since the agent then picks up repository changes automatically.
+The skill packages live under `skills/` in this repository — one folder per skill, holding `SKILL.md` (criteria, measured numbers, pitfalls, full commands) plus a `scripts/` directory. To use them, drop the folder into your agent's skills directory (locations differ per agent — check its docs); a symlink is the easiest, since the agent then picks up repository changes automatically.
+
+If you'd rather not use git, the site has a mirror plus a one-page entry document for agents: <https://musicdoll.online/agent> (plain text: <https://musicdoll.online/agent.md>).
 
 Scripts run headless, for example to just inspect a skeleton:
 
@@ -104,6 +114,7 @@ The set is still evolving. Where it stands now:
 - `music-doll-rig` runs end to end on four MMD models from different sources, with all 14 chain assertion groups passing;
 - `music-doll-instrument-controls` has been installed and independently verified on six instrument versions of the same performer (Mia);
 - `music-doll-export-to-fbx` exported 5 fbx from the drum file and passed all 92 verification items on re-import;
+- `music-doll-assemble-in-unreal` has been run through once on drums (Mia) and once on violin: assembly, the two Control Rigs, Sequencer binding and animation generation all work; piano goes through its section 13b variant;
 - Not yet tested: control-rig skeletons (`Skirk`), Rigify skeletons, and control installation for cello and harp.
 
 ## Repository layout
@@ -125,8 +136,9 @@ music_doll_blender/
 ├── skills/             # Agent skills (see the section above)
 │   ├── music-doll-rig/
 │   ├── music-doll-instrument-controls/
-│   └── music-doll-export-to-fbx/
-├── docs/plans/         # Working plans (kept locally, not tracked)
+│   ├── music-doll-export-to-fbx/
+│   └── music-doll-assemble-in-unreal/
+├── LICENSE             # MIT
 ├── build.bat           # Packaging: src/ → music_doll_blender.zip
 └── music_doll_blender.zip  # Distribution package (built locally)
 ```
@@ -136,8 +148,11 @@ music_doll_blender/
 
 ## Documentation
 
-- The three `SKILL.md` files under `skills/` are the most complete technical documentation right now: criteria, measured numbers, failure cases and pitfalls;
-- The long-form project documentation (architecture, module breakdown, data model, development workflow) and working plans live in `temp/` and `docs/plans/` on this machine and are not tracked.
+- The four `SKILL.md` files under `skills/` are the most complete technical documentation right now: criteria, measured numbers, failure cases and pitfalls.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Use it, change it, sell it — just keep the copyright notice. When quoting content from the site, please credit <https://musicdoll.online>.
 
 ## Who is it for
 

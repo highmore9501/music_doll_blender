@@ -71,25 +71,37 @@
 | `music-doll-rig` | 骨架改造 | 先把场景单位改成 0.01 米、把骨骼与网格放大 100 倍并应用缩放；再认链、造 MCH 主骨、把手臂 / 手指 / 腿的 Z 朝向对齐到规则方向、做 3% 拱形、加 IK 与复制旋转；最后补一条"腰→胸→颈"IK + 头部朝向控制链。三组断言验收，进度写回文件里的文本块，接手的人能接着干 |
 | `music-doll-instrument-controls` | 装乐器控件 | MusicDoll 初始化 → 乐器 setup all objects → 让 `controller_root` 跟到人物的颈骨 / 胸骨 / 指定锚点 → 把实际控件的位置和旋转对齐到 test 控件 → 替换人物约束里的 test 引用 → 有头部控件的乐器顺手搭上半身朝向链 → 验收并清理。内置钢琴、古筝、架子鼓、吉他、手风琴、小提琴的适配器 |
 | `music-doll-export-to-fbx` | 导出给 Unreal | 先过"单位 0.01 米 + 骨架在原点"的闸门，再把每个 mesh 分成骨骼网格 / 带形态键的部件 / 普通部件，判出它真实的父级（世界原点还是某根骨），烘焙到各自的导出空间，一个部件一个 fbx，并写一份 `manifest.json` 记录每个 fbx 该挂到哪儿。最后把这批 fbx 导回 Blender 逐顶点验收 |
+| `music-doll-assemble-in-unreal` | 在 Unreal 里组装 | 把导出的 fbx 拼成 `BB_` 层级（人物 / 乐器 / 鼓槌 / 凳子，材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的同类乐手的图表搬过来、按导出包里的 `rig.json` 逐条复现这个人物自己的约束，最后导入演奏者数据、生成一遍动画并逐条对账验收 |
 
-整条链路是这样的，每一步都有自己的验收，前一步不过后面就不该往下走：
+整条链路是这样的，每一步都有自己的验收，前一步不过后面就不该往下走。注意第 3 步是**必须由人做**的：
 
 ```
 原始模型（MMD / Daz / 游戏拆包）
-  │  music-doll-rig
+  │  ① music-doll-rig · agent
   ▼
 改造好的骨架 + test 控件（进度块 DONE）
-  │  music-doll-instrument-controls
+  │  ② music-doll-instrument-controls · agent
   ▼
-能演奏的演奏者 .blend（乐器控件 + 上半身 / 头部链）
-  │  music-doll-export-to-fbx
+装好乐器控件的演奏者 .blend
+  │  ③ 人工：摆基准姿势、录进面板、量乐器几何   ← 只有这一步必须是人做
   ▼
-一组 fbx + manifest.json  ──▶  Unreal（按清单组装演奏者）
+定了基准姿势的演奏者 .blend
+  │  ④ music-doll-export-to-fbx · agent
+  ▼
+一组 fbx + manifest.json
+  │  ⑤ music-doll-assemble-in-unreal · agent
+  ▼
+Unreal 里能出动画的演奏者
 ```
 
-最后一段"在 Unreal 里组装演奏者"的 skill 还在做。
+第 ③ 步之所以留给人工：基准姿势是"这个人怎么站着 / 坐着、琴摆在哪儿"，属于审美和现场判断；
+录制靠的是面板里的读值（`<乐器模块>/state.py` 的 `_read_ctrl` 那一路），量的是实物几何。
+agent 在这一步能做的是**前后体检**——进之前查单位、缩放、父级逆矩阵，出来之后查基准值是否被写进去、
+有没有残留的空父级偏移——以及给出一张"人要做哪几下"的清单，但它不该替你摆姿势。
 
-技能包都放在仓库的 `skills/` 目录下，每个技能一个文件夹，里面是 `SKILL.md`（判据、实测数字、踩过的坑、完整命令）加一个 `scripts/`。用的时候把这个目录挂到 agent 的技能目录里（本机是 `~/.dsh/skills/`），做软链接最省事：仓库一改，agent 下次就用上新版。
+四个 skill 都在仓库的 `skills/` 目录下，每个技能一个文件夹，里面是 `SKILL.md`（判据、实测数字、踩过的坑、完整命令）加一个 `scripts/`。用的时候把这个文件夹放进你所用 agent 的技能目录（各家的位置不一样，看它自己的文档），做软链接最省事：仓库一改，agent 下次就用上新版。
+
+不想用 git 的话，官网也有一份镜像和一页给 agent 看的入口说明：<https://musicdoll.online/agent>（纯文本版：<https://musicdoll.online/agent.md>）。
 
 脚本都是无头跑的，比如只想看看一个骨架的情况：
 
@@ -104,6 +116,7 @@ blender -b --factory-startup -P skills/music-doll-rig/scripts/rig_analyze.py -- 
 - `music-doll-rig` 已经在四个不同来源的 MMD 模型上跑通，14 条链的验收断言全过；
 - `music-doll-instrument-controls` 在同一个演奏者（米娅-星彩）的六个乐器版本上都装完并且独立验收通过了；
 - `music-doll-export-to-fbx` 在架子鼓那份文件上导出了 5 个 fbx，回导验收 92 项全过；
+- `music-doll-assemble-in-unreal` 在架子鼓（米娅）和小提琴上各走完一遍：拼装、两套 Control Rig、Sequencer 绑定、生成动画都能跑通；钢琴走它第 13b 节的变体；
 - 还没实测的形态：控制器骨架（`Skirk`）、Rigify 版骨架、大提琴与竖琴的控件安装。
 
 ## 项目里都有什么
@@ -125,8 +138,9 @@ music_doll_blender/
 ├── skills/             # 给 agent 用的技能包（见上一节）
 │   ├── music-doll-rig/
 │   ├── music-doll-instrument-controls/
-│   └── music-doll-export-to-fbx/
-├── docs/plans/         # 施工方案（本机保留，不入库）
+│   ├── music-doll-export-to-fbx/
+│   └── music-doll-assemble-in-unreal/
+├── LICENSE             # MIT
 ├── build.bat           # 打包脚本：src/ → music_doll_blender.zip
 └── music_doll_blender.zip  # 分发包（本地生成）
 ```
@@ -136,8 +150,11 @@ music_doll_blender/
 
 ## 文档
 
-- `skills/` 下三份 `SKILL.md` 是现在最完整的技术文档：判据、实测数字、失败案例、坑都在里面；
-- 长篇的项目说明文档（架构、模块划分、数据模型、开发流程）和施工方案放在本机 `temp/`、`docs/plans/` 下，没有入库。
+- `skills/` 下四份 `SKILL.md` 是现在最完整的技术文档：判据、实测数字、失败案例、坑都在里面。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。拿去改、拿去卖都行，保留版权声明即可。引用本站内容时请注明来源 <https://musicdoll.online>。
 
 ## 给谁用
 
