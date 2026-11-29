@@ -27,6 +27,10 @@ from . import i18n
 T = i18n.T
 bl_label_set = i18n.bl_label_set
 
+# 官网地址：插件面板底部的入口用它。用户正在用插件时想找下载、图文教程或授权码，
+# 不必再翻文档或凭记忆搜索，点一下由系统默认浏览器打开。
+SITE_URL = "https://musicdoll.online"
+
 
 # ── 场景公共属性（由 register_scene_props 注册）────────────────
 
@@ -576,6 +580,20 @@ def unregister_scene_props():
 
 # ── 统一主面板（唯一顶级面板）────────────────────────────────
 
+def draw_site_link(layout) -> None:
+    """面板底部的官网入口。
+
+    装在用的人随时可能想查授权码、看教程或去下载别的乐器模块；把入口放在面板里，
+    比把地址写在文档里有效得多。用 `wm.url_open` 而不是普通文本，Blender 会把它
+    交给系统默认浏览器打开。
+    """
+    link_row = layout.row(align=True)
+    link_row.scale_y = 0.85
+    link_row.operator(
+        "wm.url_open", text=T("官网 · 下载 · 教程"), icon="URL"
+    ).url = SITE_URL
+
+
 class MUSICDOLL_PT_main_panel(Panel):
     """MusicDoll 统一主面板：三大块 = 角色选择/生成 → 基础属性/操作 → 乐器子面板。"""
     bl_label = "MusicDoll"
@@ -594,14 +612,13 @@ class MUSICDOLL_PT_main_panel(Panel):
         # 块1b：角色生成器（折叠，默认收起）
         draw_performer_generator(layout, context)
 
-        # 未选择角色：角色操作面板与乐器子面板都不显示
-        if get_active_performer(scene) is None:
-            return
-
         # 块2：角色操作面板（折叠，内含角色基础属性 + 复制/重命名）
-        draw_performer_ops(layout, context)
+        # 未选择角色时不显示；块3（乐器子面板）由 Blender 按 bl_parent_id 自动绘制
+        if get_active_performer(scene) is not None:
+            draw_performer_ops(layout, context)
 
-        # 块3：乐器子面板由 Blender 按 bl_parent_id 自动绘制（各乐器 poll 过滤）
+        # 无论有没有选中角色，官网入口都在面板最底下
+        draw_site_link(layout)
 
 
 # ── 新建角色（角色生成器执行体）──────────────────────────────

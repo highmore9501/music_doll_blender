@@ -129,6 +129,10 @@ _DICT: dict[str, dict[str, str]] = {
     # 公共模块 (common/ui_utils.py)
     # ═══════════════════════════════════════════════════════════
     "无": {"zh": "无", "en": "(none)"},
+    "官网 · 下载 · 教程": {
+        "zh": "官网 · 下载 · 教程",
+        "en": "Website · Downloads · Tutorials",
+    },
     "（选择乐器）": {"zh": "（选择乐器）", "en": "(Select instrument)"},
     "角色选择器": {"zh": "角色选择器", "en": "Performer Selector"},
     "当前角色": {"zh": "当前角色", "en": "Current Performer"},
