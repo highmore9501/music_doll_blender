@@ -38,6 +38,17 @@ import head_chain  # noqa: E402
 
 ADDON_MODULE = "music_doll_blender"
 
+
+def distance_tolerance(meters):
+    """把以米为单位的容差换算成当前场景单位。
+
+    演奏者文件按流程先做 unit_scale = 0.01（1 单位 = 1 cm），此时 1e-5 米应该是 1e-3 单位；
+    直接拿 1e-5 去比会在厘米文件上把 float32 的舍入噪声（约 1e-5 单位）当成超差。
+    """
+    scale = bpy.context.scene.unit_settings.scale_length or 1.0
+    return meters / scale
+
+
 # 每种乐器一张映射表：rig skill 的 test 控件名 → 乐器模块里的控件短名。
 # 短名会交给 config.obj_name() 拼上演奏者后缀（如 H_L → H_L_Mia）。
 INSTRUMENT_ADAPTERS = {
@@ -453,7 +464,7 @@ def align_controller_root(armature, config, performer_name, adapter, arguments, 
         })
         log("controller_root 跟随骨骼 %s：误差 %.9f m / %.9f°"
             % (bone_name, translation_error, rotation_error))
-        if translation_error > 1e-5 or rotation_error > 0.01:
+        if translation_error > distance_tolerance(1e-5) or rotation_error > 0.01:
             raise InstallError(
                 "controller_root 没有对齐到骨骼 %s（%.6f m / %.6f°）"
                 % (bone_name, translation_error, rotation_error))
@@ -718,7 +729,7 @@ def check_alignment(test_matrices, actual_objects):
         rotation_error = rotation_difference_degrees(actual_rotation, test_rotation)
         max_translation = max(max_translation, translation_error)
         max_rotation_degrees = max(max_rotation_degrees, rotation_error)
-        if translation_error > 1e-5 or rotation_error > 0.01:
+        if translation_error > distance_tolerance(1e-5) or rotation_error > 0.01:
             worst.append({
                 "test": test_name,
                 "actual": actual_object.name,
@@ -1241,7 +1252,7 @@ def main():
         if freeze_states:
             head_chain.restore_mutes(freeze_states)
         log("动作基线（test 驱动）采样完成：" + "、".join(behavior_reference))
-        if behavior_restore_error_reference > 1e-5:
+        if behavior_restore_error_reference > distance_tolerance(1e-5):
             raise InstallError(
                 "动作基线采样后没有回到 rest（%.9f m）"
                 % behavior_restore_error_reference)
@@ -1253,7 +1264,7 @@ def main():
     vertices_after = evaluated_vertices(deformed_meshes)
     rest_mesh_max_delta, worst_mesh = compare_vertices(vertices_before, vertices_after)
     log("rest 网格最大位移：%.9f m（%s）" % (rest_mesh_max_delta, worst_mesh))
-    if rest_mesh_max_delta > 1e-5:
+    if rest_mesh_max_delta > distance_tolerance(1e-5):
         raise InstallError(
             "替换后 rest 网格发生位移（%.9f m），说明对齐或约束替换不对"
             % rest_mesh_max_delta)
@@ -1292,7 +1303,7 @@ def main():
                     % (sample_name,
                        values["test_vs_actual_translation_m"], tolerance_m,
                        values["test_vs_actual_rotation_deg"], tolerance_deg))
-        if behavior_restore_error_actual > 1e-5:
+        if behavior_restore_error_actual > distance_tolerance(1e-5):
             raise InstallError(
                 "动作验收采样后没有回到 rest（%.9f m）" % behavior_restore_error_actual)
 
@@ -1306,7 +1317,7 @@ def main():
     # 复核恢复 rest 之后网格仍然一致
     vertices_restored = evaluated_vertices(deformed_meshes)
     restored_delta, restored_worst = compare_vertices(vertices_before, vertices_restored)
-    if restored_delta > 1e-5:
+    if restored_delta > distance_tolerance(1e-5):
         raise InstallError(
             "动作验收后未回到 rest（最大位移 %.9f m，%s）"
             % (restored_delta, restored_worst))

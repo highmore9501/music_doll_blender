@@ -288,7 +288,7 @@ def check_controller_root(armature, performer_name, adapter, variant, follow_bon
         pose_bone.rotation_mode = original_mode
         bpy.context.view_layer.update()
         result["passed"] = (
-            translation_error <= 1e-5
+            translation_error <= installer.distance_tolerance(1e-5)
             and rotation_error <= 0.01
             and abs(root_rotation_delta - 5.0) <= 0.5)
         return result
@@ -299,7 +299,7 @@ def check_controller_root(armature, performer_name, adapter, variant, follow_bon
         if anchor_position_text:
             expected = installer.parse_anchor_position(anchor_position_text)
             result["anchor_error_m"] = (root.matrix_world.translation - expected).length
-            result["passed"] = result["anchor_error_m"] <= 1e-5
+            result["passed"] = result["anchor_error_m"] <= installer.distance_tolerance(1e-5)
         else:
             result["passed"] = None
         return result
@@ -580,7 +580,7 @@ def main():
                 "checked": True,
                 "vertex_count_matches": True,
                 "max_delta_m": max_delta,
-                "passed": max_delta <= 1e-5,
+                "passed": max_delta <= installer.distance_tolerance(1e-5),
             }
     else:
         summary["rest_mesh"] = {"checked": False}
