@@ -125,6 +125,14 @@ description: 改造 MusicDoll 演奏者骨架（Blender .blend）：先把场景
 上肢这条链要等四肢改完再加：它一加，胸 / 颈就由 IK 接管，网格的 rest 姿势也跟着归位
 （本例是 0 位移，但换个体型就可能动几毫米）；先加它再改四肢，位移比对就说不清是谁引起的。
 
+### 乐器专用骨（琴弓 `bow`）不在这里加
+
+`music-doll-rig` 只改人物本身的骨架。琴弓这类「控制器 → mesh」的乐器部件，要在**导出的工作副本**
+里临时加一根无父级的 deform 骨（如 `bow`），让它的静止矩阵等于对应控件（`Bow_Controller`）的
+世界矩阵，再把部件 Copy Location/Rotation 到控件上。加完直接导出，不要写回作者源文件，也不要
+挂进人物骨链——它每帧由 Control Rig 写入。完整做法见 `music-doll-export-to-fbx` 的
+「真实父级怎么判」和 `music-doll-assemble-in-unreal` 的 `references/stringflow.md`。
+
 ## 链条对接：尾端落在下一根的头 + connect（第四条硬规则）
 
 判据只有两条，**同一条链的每一对关节都查**：

@@ -1,139 +1,104 @@
-"""第 7–8 步：骨骼控件映射表。
+"""第 7 步：按 rig.json 写 B/C mapping（骨骼 → 控件），再同步控件初始变换。
 
-从「同类乐器里已经绑在序列上的那位乐手」读语义模板（哪个控件该落在哪根骨头），
-按骨骼命名风格换算成新角色的骨头名，写进 BoneControlPairMapping，再同步控件位置。
-
-换名规则是可配置的：模板和目标的骨骼命名风格不一样时（_L/_R 后缀 vs 左/右 前缀、先 vs ３_tip），
-这里要按实际情况改 translate_bone。查不到的会列在 unresolved 里，不会硬塞。
+B/C mapping 不是「照抄同乐器另一位乐手」：每个控件对应哪根骨，由 Blender 里的约束算出来——
+IK 的目标控件落在末端骨的**尾端**（尾端若有子骨就落到子骨的骨头，因为插件只能填骨名），
+整世界旋转的控件落在被驱动的那根骨上。目标里没有对应骨的控件（例如只有原点、不受任何约束的
+controller_root）**不写进表里**，不要为了「凑满」把它绑到 全ての親 这类骨上。
 """
 
-import re
+import json
+import os
 
 import unreal
 
 # ============================== CONFIG ==============================
-SEQUENCE_PATH = "/Game/我开始摇滚了"
+PACKAGE_DIR = r"D:\kr_import\mia_fbx_20261129"
+RIG_SPEC_PATH = os.path.join(PACKAGE_DIR, "rig.json")
 PERFORMER_LABEL = "BB_米娅"
-TEMPLATE_LABEL = "BB_夜兰"           # 必须真的绑在这条序列里，否则读不到 rig
-PERFORMER_RIG = "/Game/MyCharacters/米娅鼓手/米娅_Drummer_CtrlRig"
-
-# 模板里没有、目标骨骼集合里也没有对应物的骨头：就近落到存在的那根上
-SPECIAL = {
-    "上半身3": "上半身2",
-    "親指先_L": "左親指２_tip",
-    "親指先_R": "右親指２_tip",
-}
+SEQUENCE_PATH = "/Game/我开始摇滚了"
 # ====================================================================
 
 library = unreal.EditorAssetLibrary
 assembly = unreal.MusicDollAssemblyTools
+actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 report = {}
-sequence = library.load_asset(SEQUENCE_PATH)
-unreal.LevelSequenceEditorBlueprintLibrary.open_level_sequence(sequence)
 
-actors = {}
-for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
-    if actor.get_actor_label() in (PERFORMER_LABEL, TEMPLATE_LABEL):
-        actors[actor.get_actor_label()] = actor
-report["actors"] = sorted(actors.keys())
 
-performer = actors.get(PERFORMER_LABEL)
-template_actor = actors.get(TEMPLATE_LABEL)
-if performer is None or template_actor is None:
-    report["ok"] = False
-    report["error"] = "缺演员：确认 %s 与 %s 都在关卡里" % (PERFORMER_LABEL, TEMPLATE_LABEL)
-    result = report
-else:
-    template = [{"control": str(getattr(pair, "control_name")),
-                 "bone": str(getattr(pair, "bone_name"))}
-                for pair in assembly.get_bone_control_mapping(template_actor)]
-    report["template"] = template
+def struct_field(struct_value, *names, default=None):
+    for name in names:
+        try:
+            return getattr(struct_value, name)
+        except Exception:
+            pass
+    return default
 
-    rig = library.load_asset(PERFORMER_RIG)
-    target_bones = {str(key.name) for key in rig.get_hierarchy().get_all_keys()
-                    if key.type == unreal.RigElementType.BONE}
-    report["target_bone_count"] = len(target_bones)
 
-    def translate_bone(template_bone):
-        """模板骨骼名 → 目标骨骼名：先按规则生成候选，再到目标骨头集合里查存在性。"""
-        if template_bone in SPECIAL and SPECIAL[template_bone] in target_bones:
-            return SPECIAL[template_bone]
-        match = re.match(r"^(.*)_(L|R)$", template_bone)
-        candidates = []
-        if match:
-            part, side = match.groups()
-            prefix = "左" if side == "L" else "右"
-            candidates.append(prefix + part)
-            if part.endswith("先"):
-                candidates.append(prefix + part[:-1] + "３_tip")
-        candidates.append(template_bone)
-        for candidate in candidates:
-            if candidate in target_bones:
-                return candidate
-        return None
+def messages_of(result_struct):
+    return [str(message) for message in (struct_field(result_struct, "messages", default=[]) or [])]
 
-    pairs = []
-    unresolved = []
-    for item in template:
-        bone = translate_bone(item["bone"])
-        if bone is None:
-            unresolved.append(item)
-        else:
-            pairs.append({"control": item["control"], "bone": bone})
-    report["translated"] = pairs
-    report["unresolved"] = unresolved
 
-    # 7 写映射表（结构体类型要用工具集的 MusicDollBoneControlPairInfo）
-    pair_structs = []
-    for item in pairs:
-        pair = unreal.MusicDollBoneControlPairInfo()
-        pair.set_editor_property("bone_name", item["bone"])
-        pair.set_editor_property("control_name", item["control"])
-        pair_structs.append(pair)
-    written = assembly.set_bone_control_mapping(performer, pair_structs)
-    report["write"] = {
-        "success": bool(getattr(written, "success", False)),
-        "count": int(getattr(written, "affected_count", 0)),
-        "messages": [str(message) for message in (getattr(written, "messages", []) or [])],
+with open(RIG_SPEC_PATH, "r", encoding="utf-8") as handle:
+    spec = json.load(handle)
+
+performer = spec.get("performer") or {}
+performer_name = performer.get("name")
+suffix = "_" + performer_name if performer_name else ""
+
+
+def control_name(blender_object_name):
+    if suffix and blender_object_name.endswith(suffix):
+        return blender_object_name[:-len(suffix)]
+    return blender_object_name
+
+
+unreal.LevelSequenceEditorBlueprintLibrary.open_level_sequence(library.load_asset(SEQUENCE_PATH))
+
+beat_bloom = None
+for actor in actor_subsystem.get_all_level_actors():
+    if actor.get_actor_label() == PERFORMER_LABEL:
+        beat_bloom = actor
+        break
+report["performer"] = beat_bloom.get_actor_label() if beat_bloom else None
+
+pairs = []
+for entry in spec["bone_control_mapping"]:
+    pairs.append((entry["bone"], control_name(entry["control"])))
+
+report["pairs"] = [{"bone": bone, "control": control} for bone, control in pairs]
+report["excluded"] = [item["name"] for item in spec.get("controls", [])
+                      if control_name(item["name"]) not in {control for _, control in pairs}]
+
+if beat_bloom is not None:
+    pair_infos = []
+    for bone, control in pairs:
+        info = unreal.MusicDollBoneControlPairInfo()
+        info.set_editor_property("bone_name", bone)
+        info.set_editor_property("control_name", control)
+        pair_infos.append(info)
+
+    set_result = assembly.set_bone_control_mapping(beat_bloom, pair_infos)
+    report["set"] = {
+        "success": bool(struct_field(set_result, "success", "b_success", default=False)),
+        "count": int(struct_field(set_result, "affected_count", default=0)),
+        "messages": messages_of(set_result),
     }
 
-    readback = assembly.get_bone_control_mapping(performer)
-    report["readback"] = [{"control": str(getattr(pair, "control_name")),
-                           "bone": str(getattr(pair, "bone_name"))} for pair in readback]
-
-    # 8 同步控件位置（只有同步上，IK 才有正确的起点）
-    synced = assembly.sync_bone_control_mapping(performer)
+    sync_result = assembly.sync_bone_control_mapping(beat_bloom)
     report["sync"] = {
-        "success": bool(getattr(synced, "success", False)),
-        "synced": int(getattr(synced, "affected_count", 0)),
-        "failed": int(getattr(synced, "failed_count", 0)),
-        "messages": [str(message) for message in (getattr(synced, "messages", []) or [])],
+        "success": bool(struct_field(sync_result, "success", "b_success", default=False)),
+        "count": int(struct_field(sync_result, "affected_count", default=0)),
+        "failed": int(struct_field(sync_result, "failed_count", default=0)),
+        "messages": messages_of(sync_result),
     }
 
-    # 复核：控件全局坐标应等于对应骨头的全局坐标
-    hierarchy = rig.get_hierarchy()
-    positions = {}
-    for control_name, bone_name in (("H_L", "左手首"), ("H_R", "右手首"),
-                                    ("F_L", "左足首D"), ("Head_Control", "頭")):
-        entry = {}
-        for key_type, name, label in ((unreal.RigElementType.CONTROL, control_name, "control"),
-                                      (unreal.RigElementType.BONE, bone_name, "bone")):
-            try:
-                key = unreal.RigElementKey()
-                key.set_editor_property("type", key_type)
-                key.set_editor_property("name", name)
-                transform = hierarchy.get_global_transform(key)
-                entry[label] = [round(transform.translation.x, 2),
-                                round(transform.translation.y, 2),
-                                round(transform.translation.z, 2)]
-            except Exception as error:
-                entry[label + "_error"] = str(error)[:100]
-        positions[control_name] = entry
-    report["positions"] = positions
+    readback = assembly.get_bone_control_mapping(beat_bloom)
+    entries = struct_field(readback, "pairs", "Pairs", default=[]) or []
+    report["readback"] = [
+        {"bone": str(struct_field(item, "bone_name", default="")),
+         "control": str(struct_field(item, "control_name", default=""))}
+        for item in entries
+    ]
 
-    library.save_asset(PERFORMER_RIG)
-    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
-    report["ok"] = report["sync"]["synced"] > 0 and not unresolved
-
+report["ok"] = bool(report.get("sync", {}).get("success"))
 result = report

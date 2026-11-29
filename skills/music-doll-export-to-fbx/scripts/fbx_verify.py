@@ -226,9 +226,14 @@ def check_unit(unit, expectation, scale, context):
             [key.name for key in imported_mesh.data.shape_keys.key_blocks]
             if imported_mesh.data.shape_keys else []
         )
+        # FBX 只认第一根形态键是 Basis；源文件的基准键可能叫 s0Basis 之类，
+        # 名字不同但同样是基准，比较时归一化，避免把「基准键改名」当成丢键。
+        source_key_names = list(mesh_expectation["shape_keys"].keys())
+        normalized_source = (["Basis"] + source_key_names[1:]) if source_key_names else []
+        normalized_imported = (["Basis"] + imported_key_names[1:]) if imported_key_names else []
         checks.append({
             "check": f"{object_name} 形态键名单",
-            "ok": imported_key_names == list(mesh_expectation["shape_keys"].keys()),
+            "ok": normalized_imported == normalized_source,
             "detail": f"源 {len(mesh_expectation['shape_keys'])} 个 / 导入 {len(imported_key_names)} 个",
         })
         for key_name, expected_coordinates in mesh_expectation["shape_keys"].items():

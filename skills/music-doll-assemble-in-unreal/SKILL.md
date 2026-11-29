@@ -1,6 +1,6 @@
 ---
 name: music-doll-assemble-in-unreal
-description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 BB_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），再从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射、把已调好的乐手的图表搬过来，最后导入演奏者数据、生成一遍动画验收。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」时使用。
+description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 BB_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的乐手的图表搬过来、**按导出包里的 rig.json 逐条复现这个人物自己的约束**（IK 链长与链骨、分轴复制旋转的权重、目标里没有的骨要删节点），最后导入演奏者数据、生成一遍动画并逐条对账验收。钢琴（KeyRipple，KR_ 前缀）同样适用，差异见 13b。装配属于纯资产/序列操作，优先在 `-nullrhi` 无头模式下做，只有需要作者目检时才切到有渲染的模式。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」「为什么抄过来的 IK 不对」时使用。
 ---
 
 # 在 Unreal 里组装 MusicDoll 演奏者
@@ -9,7 +9,7 @@ description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真
 
 - Unreal Engine 5.8（5.7 及以前 Control Rig 是老蓝图，流程一样，类名不同）。
 - 工程已启用 MusicDoll 插件（`BeatBloomUnreal` / `KeyRippleUnreal` … 各乐器一个模块），
-  并启用 `PythonScriptPlugin`（本工程的 `Content/Python/init_unreal.py` 会挂一个任务轮询器，见第 12 节）。
+  并启用 `PythonScriptPlugin`（本工程的 `Content/Python/init_unreal.py` 会挂一个任务轮询器，见第 13 节）。
 - 手上有 `music-doll-export-to-fbx` 导出的一批 fbx + `manifest.json`，以及该乐器的数据文件
   （鼓手是 `.drumkit` + `.drummer`，动画是 `.beatbloom` + 两个 `.animation`，见第 11 节）。
 - 下文路径按本工程写（`/Game/MyCharacters/<角色>/`、`/Game/MusicInstructment/<乐器目录>/`），换工程按自己的目录规范改。
@@ -53,16 +53,17 @@ for actor in (beat_bloom, body_actor, kit_actor, stool_actor, stick_l, stick_r):
 
 | # | 做什么 | 界面位置 | 脚本 / 函数 |
 |---|---|---|---|
+| 0 | 把导出包（fbx + 贴图 + manifest/rig.json）导进来 | Content Browser → Import | `import_fbx.py` |
 | 1 | 填演奏者骨骼、乐器骨骼、乐器配置文件 | Properties 页的 Details | `assemble_performer.py` |
 | 2 | 从两个骨骼网格生成 Control Rig 资产 | 右键网格 → Create Control Rig | `assemble_performer.py` |
 | 3 | 把两组骨骼加进对应 Sequencer 并绑 Control Rig 轨道 | Sequencer「+ Track → Actor to Sequencer」+ 拖 rig | `bind_in_sequencer.py` |
 | 4 | 在插件主界面选中这个 `BB_` 实例 | 插件面板顶部 | 按 label 找 actor（脚本里就是这么做的） |
 | 5 | 初始化演奏者控件；初始化乐器控件 | Properties「Setup Drummer Control Rig」；Operations「Initialize DrumKit」 | `setup_control_rig.py` |
 | 6 | B/C Mapping：初始化变量（会自动编译）、保存 | B/C Mapping「Initialize」 | `setup_control_rig.py` |
-| 7 | 填骨骼控件映射表 | B/C Mapping 的表格（或直接写变量） | `fill_bone_mapping.py` |
+| 7 | 填骨骼控件映射表（按 rig.json，15 条，不含 controller_root） | B/C Mapping 的表格（或直接写变量） | `fill_bone_mapping.py` |
 | 8 | 同步控件位置 | B/C Mapping「Sync Bone Control Pairs」 | `fill_bone_mapping.py` |
-| 9 | 搭演奏者控制系统（抄同类乐手的图表 + 换骨骼名） | Control Rig 编辑器里复制节点 | `copy_control_rig_graphs.py` |
-| 10 | 搭乐器形变驱动（抄图表 + 换通道清单） | 同上 | `copy_control_rig_graphs.py` |
+| 9 | 搭演奏者控制系统（搬图表 + **按 rig.json 逐条复现约束**） | Control Rig 编辑器里复制节点 | `build_control_rig.py` |
+| 10 | 搭乐器形变驱动（搬图表 + 换通道清单） | 同上 | `build_control_rig.py` |
 | 11 | 导入演奏者数据（Unreal 坐标的 `.drummer`） | 插件面板 Import Drummer Info | `import_and_generate.py` |
 | 12 | 喂动画数据、生成关键帧 | 插件面板 Generate All Animation | `import_and_generate.py` |
 
@@ -81,11 +82,18 @@ Python 调不到，所以 `MusicDollToolset` 模块里有一层 `MusicDollAssemb
 
 要点：
 
-- **鼓槌挂 socket**：socket 相对变换必须是 0（导出时已经把那根骨的世界矩阵的逆乘进顶点坐标了）；
-  静态网格组件先 `set_mobility(MOVABLE)` 再 attach，否则静默失败。
+- **子物体一律 `SNAP_TO_TARGET`，再把相对变换压成 0/0/1**：`attach_to_actor` 的 `KEEP_RELATIVE` 保留的是
+  **相对变换**，而刚 spawn 出来的 actor 相对变换就是它的世界坐标——挂上去以后世界位置变成「父级坐标 + 自己原坐标」，
+  三个子物体就都飞到父级两三公里外去了。它们的顶点已经烘焙成父级/骨空间坐标，正确做法是相对归零。
+  脚本对 body / DrumKit / Stool / 两根鼓槌都在 attach 之后显式 `zero_relative()`，并在末尾**断言**每个子级的
+  相对位置/旋转/缩放都是 0/0/1，不是就报错并且不保存关卡（不要只把数值打进报告就当真——上一版就是打出来 1570
+  却没当回事，位置翻倍了才发现）。
+- **鼓槌挂骨头，不一定要 socket**：`attach_to_actor(body, "左手首", SNAP_TO_TARGET, ...)` 直接用骨名，
+  相对变换 0（导出时已经把那根骨的世界矩阵的逆乘进顶点坐标了）。Python 建不了 `SkeletalMeshSocket`，
+  能挂骨头就不用绕 MCP；静态网格组件先 `set_mobility(MOVABLE)` 再 attach，否则静默失败。
 - **乐器配置要真的加载**：`DrumKitConfigPath` 只是属性，配置内容得调 `LoadDrumKitConfig`；
   加载不到时 `DrumKitConfig.Components` 是 0，第 5 步会直接报「先加载配置」。
-- **路径惯例**：作者机器上数据文件在 `H:/beat_bloom_rust/asset/...`。换一台机器（比如渲染机没有 H 盘）时，
+- **路径惯例**：作者机器上数据文件在 `H:/beat_bloom_rust/asset/...`。换一台没有同样盘符的机器时，
   先把文件拷过去、用本机绝对路径加载，加载完再把属性改回惯例路径——数据已经在 Actor 里序列化了，
   属性只当注释用。
 - **rig 资产命名**：跟已有个乐手对齐，人物 `..._Drummer_CtrlRig`、乐器 `..._DrumKit_CtrlRig`。
@@ -135,27 +143,18 @@ pair = unreal.MusicDollBoneControlPairInfo()      # 注意不是 BoneControlPair
 pair.set_editor_property("bone_name", "左手首")
 pair.set_editor_property("control_name", "H_L")
 assembly.set_bone_control_mapping(actor, pairs)
-assembly.sync_bone_control_mapping(actor)         # 同步到 14/14 才算成
+assembly.sync_bone_control_mapping(actor)         # 同步 15/15 才算成
 ```
 
-- 真正要填的只有 14 条（其余控件由图表算）：`controller_root` / `H_L,R` / `I_L,R` / `M_L,R` / `R_L,R` / `P_L,R` /
-  `F_L,R` / `Head_Control`。
-- **现成模板从同类乐器、已在序列里绑着的那位乐手身上读**：`assembly.get_bone_control_mapping(那位)`。
-  本工程鼓手位的模板是**夜兰**（`BB_夜兰` 才在「我开始摇滚了」里；辛焱的 rig 不在这个序列里，读不到）。
-- **骨骼名要按命名风格换算**，不同模型不通用：
+- 表**不看别的乐手**，看导出包里的 `rig.json` 的 `bone_control_mapping`：那是从 Blender 的约束算出来的。
+  米娅这份是 15 条：`H_L,R` / `I_L,R` / `M_L,R` / `R_L,R` / `P_L,R` / `T_L,R` / `F_L,R` / `Head_Control`。
+- 为什么是 15 而不是 16/14：手指 IK 的目标控件落在**末端骨的尾端**，插件只能填骨名，所以落到下一根骨的骨头
+  （`左人指３_tip`）；`controller_root` 只挂在原点、不受任何约束——**它不进映射表**。
+  以前把它绑到 `全ての親` 是错的：那个位置不是它的位置，同步过去整个控件体系会偏。
+- 极向量、`ext_*`、`Look_At`、`Middle_Hand` 也不在表里：它们由插件摆位、或由 `.drummer` 里的记录器数据驱动。
+- 同步成功的判据是**控件全局坐标 == 对应骨头的全局坐标**；脚本同步完直接读回条数，失败会报出骨名。
 
-  | 模板（夜兰） | 米娅 | 规则 |
-  |---|---|---|
-  | `手首_L` | `左手首` | `_L/_R` 后缀 → `左/右` 前缀 |
-  | `人指先_L` | `左人指３_tip` | `先` → `３_tip` |
-  | `足首D_R` | `右足首D` | 同上 |
-  | `上半身3` | `上半身2` | 米娅没有上半身3，就近落到上半身2 |
-  | `親指先_L` | `左親指２_tip` | 同上 |
-
-  脚本的做法是「先按规则生成候选名 → 到目标 rig 的骨头集合里查存在性 → 一个都查不到就报出来」，不要硬套。
-- 同步成功的判据是**控件全局坐标 == 对应骨头的全局坐标**（脚本里会核对 H_L/H_R/F_L/Head_Control）。
-
-## 9–10. 抄图表（控制系统的实体）
+## 9–10. 搬图表 + 按 rig.json 复现约束
 
 界面上是「选中源 rig 的所有节点 → 复制 → 粘到新 rig → 逐个改骨骼名」。脚本走同一条路的文本形态：
 
@@ -164,30 +163,42 @@ text = source.get_controller().export_nodes_to_text(node_names, True)     # 整�
 target.get_controller().import_nodes_from_text(text, True)                # 整段导入
 ```
 
-三步改造，缺一不可：
+**只换名字是不够的**——源乐手的链长、极向量、旋转权重会跟着抄过来，IK 解出来就是错的。
+`build_control_rig.py` 把过程拆成两步，第二步的判据全部来自 `rig.json`：
 
-1. **导进来**：节点、连线、注释全过来了；米娅的 rig 图表原本是空的，导入后 82 个节点。
-2. **换骨骼名**：骨骼引用在引脚默认值里，形如 `(Type=Bone,Name="手首_L")`。**文本替换不可靠**
-   （折叠节点内部图表替换不到），正确做法是导完之后遍历所有图表的引脚改默认值：
-   - `rig.get_all_models()` 拿到顶层图和每个 `CollapseNode_*_ContainedGraph`；
-   - 每张图用 `root_controller.get_controller_for_graph(model)` 取自己的 controller；
-   - 递归 `pin.get_sub_pins()`，找 `cpp_type` 是 `FRigElementKey`/`FCachedRigElement` 且默认值里带
-     `Type=Bone` 的引脚，`set_pin_default_value(pin_path, 新值)`。
-   本次实测：顶层 41 处 + 折叠图里 41 处，改完只剩 3 处 `None` 占位。
-3. **补没有的骨头**：米娅没有 `stick_L/R` 骨头（鼓槌是挂 socket 的独立 Actor），那两处引用改指 `左手首/右手首`，
-   鼓槌自然跟着手腕走；`上半身3`、`親指先` 按上表就近落。
+1. `MODE="copy"`：导进来 + 翻译骨骼名（`手首_L → 左手首`、`人指先_L → 左人指３_tip` 这类）。
+   翻译不出来的（目标没有这根骨）留着，下一步处理。
+2. `MODE="reconcile"`：逐类节点按 rig.json 改：
+
+   | 节点 | 按 rig.json 改什么 | 米娅实测 |
+   |---|---|---|
+   | `ArcDistributedIK`（手指 / 上半身） | `Items` 引脚 = Blender 链 + 末端骨的下一根 | 手指 `指１,指２,指３,指３_tip`（4 根）；上半身 `上半身,上半身2,首,頭`（4 根，去掉模板里的 `腰`、`上半身3`） |
+   | `BlenderStyleIK`（手臂） | `EndBone` = 手腕、`ChainLength` = 3（手首 + MCH_ひじ + MCH_腕） | `左手首` / 3 |
+   | `IKTwoBone`（腿） | 骨骼 A/B/C = `足D/ひざD/足首D`、`End Ctrl` = F_L/R、极向量 = F_pole | 保持模板，本来就对 |
+   | `CopyRotation`（分轴扭转） | 目标骨、源骨、轴、权重、空间全按 Blender 的 20 条 | 20 个节点，权重逐个对上（0.069 ~ 1.000） |
+
+   三个坑，都在这一轮踩过：
+
+   - **折叠节点里的清单改不动**：`Items` 从 `CollapseNode.Value` 连过来，写折叠节点的引脚默认值不会生效。
+     正确做法是 `break_link` 断开，再把数组直接写在 `Items` 引脚上；断开后折叠节点成了孤儿，删掉（连同内部图）。
+   - **删折叠节点会把它的内部常量内联回主图**，名字撞上原来喂 `Apply Float Channels To Curves` 的那个
+     `ItemArray`，通道清单被骨骼清单顶掉（表情/眨眼就不动了）。删完必须把通道清单重置回
+     `((Type=Control,Name="なごみ"))`。
+   - **`add_link` 会顶掉同一根引脚的旧出边**：补第 13–20 个 CopyRotation 时把原来那段接断了，
+     12 个节点变成孤儿。补完要**按语义重排整段**：`序列.E → 腿 IK → 20 个 CopyRotation`，再逐个确认
+     每个节点都有入边。
+3. 删掉目标没有的骨对应的节点：源乐手有 `stick_L/R` 骨头（鼓槌挂骨头），米娅的鼓槌是独立 Actor，
+   模板里两个 `SetTransform` 会把**手腕**当鼓槌骨写——必须删掉这两个节点和喂它的 `GetTransform`，
+   否则 IK 解完又被覆盖。
 
 鼓组（第 10 步）结构很小（3 个节点）：`向前解析` → `Apply Float Channels To Curves`，
-通道清单在 `常量 RigElementKey` 节点的 `Value` 引脚里。**这份清单是源乐手自己的控件名，必须换成新乐手的**：
+通道清单在 `常量 RigElementKey` 节点的 `Value` 引脚里，换成新鼓组自己的 `_beat` 控件（米娅 11 个）：
 
 ```python
 value = "(" + ",".join('(Type=Control,Name="%s")' % name for name in beat_channels) + ")"
 ```
 
-`beat_channels` 就是新鼓组 rig 层级里那些以 `_beat` 结尾的控件（米娅 11 个）。漏了这步，通道名对不上，
-鼓组形变一个都不会动。
-
-最后两个 rig 都 `compile_blueprint` + `save_asset`。
+最后两个 rig 都 `compile_blueprint` + `save_asset`；`MODE="verify"` 只读对账，不写任何东西。
 
 ## 11. 数据文件
 
@@ -229,81 +240,73 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 数键用 `section.get_parameter_names()` / `section.get_all_channels()` + `channel.get_num_keys()`
 （`get_all_keyed_channels` 在 Python 里没有暴露）。
 
-## 13. 怎么在远程 / 无桌面环境跑
+## 13. 无头工作流（装配不需要看画面时优先走这条）
 
-渲染机（192.168.31.99）上没有可交互桌面，编辑器要带 `-nullrhi` 启动，否则 D3D 交换链创建直接 Fatal：
+装配、建 rig、绑序列、搬图表、生成动画都不需要视口。编辑器有三种跑法，按需要选：
 
-```bat
-"F:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" ^
-  "D:\KeyRipple\KeyRipple.uproject" -nullrhi -nosplash -nopause -log
-```
+| 跑法 | 什么时候用 | 代价 |
+|---|---|---|
+| `-nullrhi` | 纯资产 / 序列 / 图表 / 生成动画 | 没有画面、没有截图；对人不可用 |
+| `-RenderOffScreen` | 需要截图或 MRQ，但不想占桌面 | 仍然用显卡，资源占用与普通窗口接近 |
+| 普通窗口 | 作者本人目检、调手感 | 占桌面，要人盯着 |
 
-编辑器启动时 `Content/Python/init_unreal.py` 会挂一个轮询器（`kr_agent_boot.py`），盯 `D:\kr_import\ue_jobs\*.py`，
-执行完把结果写成 `out\<脚本名>.json`。本目录 `scripts/ue_job.ps1` 是客户端：
-上传 → 原子 move 进任务目录 → scp 取回结果。用法：
+原则：
 
-```powershell
-.\scripts\ue_job.ps1 -JobPath .\scripts\verify_performer.py
-```
+1. 装配阶段一律 `-nullrhi`，快、省显存。**无头模式对人不可用：无头工作一结束，agent 自己按 PID 关掉编辑器**
+   （`taskkill /PID <pid> /F`），确认进程列表里没有 `UnrealEditor.exe`，再让作者用普通窗口打开。
+   不要留给作者关，也不要问——他登录的会话和编辑器不是同一个进程，看不到也关不掉。
+2. 同一个工程同时只能开一个编辑器；换模式先关旧的。两个编辑器抢同一份资产和日志，排查时全是噪声。
+3. 停编辑器只按 PID 杀，不要按进程名全杀——作者可能自己开着一份。
+4. 从没有交互桌面的会话（SSH、服务会话）启动时，图形模式可能看不见甚至起不来，无头模式不受影响；
+   但无头进程也要**脱离启动它的 shell**（计划任务、WMI `Win32_Process::Create` 等），
+   否则 shell 退出会把编辑器一起带走。
+5. 这套流程不要求编辑器在另一台机器上：同一台机器、同一个工程也能这样跑。
+   脚本里的盘符和路径按实际工程改，不要写死。
 
-不用远程投递器时，这些脚本在编辑器 Python 控制台 / `-ExecutePythonScript=` 里一样能跑，改脚本顶部的 `CONFIG` 即可。
+作业投递（可选，但强烈建议）：编辑器启动时跑一个很小的轮询器，盯任务目录里的 `*.py`，
+执行完把结果写成 `out/<脚本名>.json`；客户端把脚本传进去、等结果。脚本最后必须写 `result = {...}`，
+轮询器只回这一个变量。没有投递器时，同样的脚本在编辑器 Python 控制台或 `-ExecutePythonScript=` 里一样能跑。
 
-**收尾不要关编辑器**：干完活把编辑器留在运行状态（开着 BigCollection），作者会登录进去自己看效果。
+**每步都要保存**：导入、改材质、建 rig、绑序列、生成动画，每一步结束都 `save_asset` / `save_current_level`。
+中间崩了不至于从头再来。
 
-### 让编辑器出现在作者的桌面上（会话问题）
+### 插件二进制的部署（只有改过 C++ 才需要）
 
-这是这套流程里最容易白忙一场的地方，机制先讲清楚：
+改过插件源码后，在本机编译，把 `UnrealEditor-MusicDoll*.dll` 与 `UnrealEditor-KeyRipple.dll` 成套拷到
+运行环境同名目录（编辑器必须先关，否则 DLL 被占用）。**DLL 必须成套**：只换一部分会让类布局不一致，
+读出来的数字会变成垃圾（踩过：只换一半，`RecorderTransforms.Num()` 读出 -257）。动手前先比对两边
+关键头文件的哈希，确认同版；不同版就把整套插件 DLL 一起拷。
 
-- 通过 SSH 登录，进程落在 **session 0（服务会话）**。从那里起的图形程序，作者在桌面上**看不到**；
-  带 `-nullrhi` 的编辑器照样能跑逻辑、能接作业脚本，但它在作者那边等于不存在。
-- 反过来，**从 session 0 也查不到别的会话的窗口**：`Get-Process UnrealEditor` 的 `MainWindowHandle` 恒为 0、
-  `tasklist /V` 的窗口标题恒为「暂缺」。**别拿这两个信号判断「编辑器没起来」**——它在作者的 RDP 会话里好着呢。
-- 要让编辑器落在作者的交互会话里：建一个带 `/it` 的计划任务再运行（`scripts/launch_editor_visible.ps1` 就是这套）：
+编译时注意内存：UE 编辑器 5~6 GB + UBT 3.5 GB 在 16 GB 的机器上就会触发内存杀进程。
+编译前把 Blender、浏览器、达芬奇这类吃内存的进程关掉；失败先看日志里有没有
+`Low on memory ... Kill threshold`。
 
-  ```cmd
-  schtasks /create /tn DSH_UnrealEditor /tr D:\kr_import\tools\_start_editor.cmd ^
-      /sc once /st 23:59 /ru administrator /it /f
-  schtasks /run /tn DSH_UnrealEditor
-  ```
+## 13b. 乐器专属装配流程
 
-  实测这样起来的进程 `SessionId = 1`（作者的 RDP 会话），能看见、能操作。
-  `schtasks` 的 `/tr` 遇到带空格的引号路径会被拆散（报「无效参数/选项 - 'Files\Epic'」），
-  所以动作要写成一个小小的 `.cmd` 包装（纯 ASCII + CRLF），不要在 `/tr` 里直接塞带引号的 exe 路径。
-- **停编辑器只按 PID 杀，不要 `taskkill /IM UnrealEditor.exe /F`**：那会把作者自己手动开着的那份一起杀掉
-  （踩过：作者正在目检，我为了换 DLL 全杀，他的编辑器直接消失）。先 `tasklist` 看清哪个 PID 是自己的。
-- **两台机同一工程只留一个编辑器**：一个在服务会话、一个在作者会话，会互相抢资产锁、抢同一份日志，
-  排查时完全是噪声。要么就用作者开的那份，要么就关掉自己的再起作者的。
+通用步骤（导入、建 rig、绑序列、映射、生成）都在本文件；每种乐器自己的差异单独成文，按乐器查：
 
-### 插件二进制的部署
+| 乐器 | 文档 | 说明 |
+|---|---|---|
+| KeyRipple（钢琴） | [references/keyripple.md](references/keyripple.md) | 琴键形态键、三节点琴键图表、身体图表跨骨架搬用、`MAT_Key_n` 共享材质 |
+| StringFlow（小提琴） | [references/stringflow.md](references/stringflow.md) | 琴弓骨 `bow` 与 AimConstraint、17 条扭转、无腿 IK 的复制旋转入口、`.violinist`/`.string_flow` 数据与生成 |
 
-改过插件 C++ 之后：**在本机编译，把产物拷到渲染机**（渲染机只当运行环境）：
-
-```powershell
-& "G:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" `
-    KeyRippleEditor Win64 Development -project="H:\stage_1\KeyRipple\KeyRipple.uproject" -waitmutex
-```
-
-产物在 `H:\stage_1\KeyRipple\Plugins\MusicDoll\Binaries\Win64\UnrealEditor-MusicDoll*.dll`，
-连同 `Binaries\Win64\UnrealEditor-KeyRipple.dll` 一起拷到渲染机同名目录（编辑器必须先关，否则 DLL 被占用）。
-
-**两台机器的插件源码不一定同版**：本机 `H:\stage_1\KeyRipple` 可能是比渲染机 `D:\KeyRipple` 新的版本
-（例如 BeatBloom 的「打法」字段只在新的这边）。**DLL 必须成套拷**：只换 MusicDollCommon/Toolset 而不换
-`UnrealEditor-BeatBloomUnreal.dll`，类布局不一致，读出来的数字会变成垃圾（踩过：`RecorderTransforms.Num()`
-读出 -257）。动手前先比一下 `BeatBloomUnreal.h` 这类头文件的哈希，确认两边同版；不同版就把整套插件 DLL 一起拷。
-
-**内存注意**：这台机器只有 16 GB，UE 编辑器 5~6 GB + UBT 3.5 GB 就会触发内存杀进程。编译前把 Blender / 微信 /
-达芬奇 / MSST 这类吃内存的进程关掉；编译失败先看日志里有没有 `Low on memory ... Kill threshold`。
+以后新增乐器（StringFlow / ZhengDrift / BeatBloom / FretDance / BellowsPulse / HarpGlide …）同样在
+`references/` 下落一份，不往本文件里塞。
 
 ## 14. 验收清单
 
-`scripts/verify_performer.py` + `scripts/import_and_generate.py` 一次读全：
+`scripts/verify_performer.py` 一次读全，并把 `rig.json` 里的每条约束和图里的节点对账：
 
 | 检查 | 期望（米娅实测） |
 |---|---|
-| 关卡树 | `BB_米娅` 下挂 Body / DrumKit / Stool；直接子级相对变换 0/0/1；两根鼓槌的 `socket` 分别是 `Stick_L/Stick_R`；这一组全在 Outliner 的 `players` 目录下 |
+| 关卡树 | `BB_米娅` 下挂 Body / DrumKit / Stool；**每个子级的相对位置/旋转/缩放都是 0/0/1**（不是"看起来在父级旁边"）；两根鼓槌挂在 `左手首/右手首` 骨上、相对变换 0/0/0；这一组全在 Outliner 的 `players` 目录下 |
 | 引用 | `SkeletalMeshActor` = 米娅_Body，`DrumKit` = 米娅_DrumKit，配置 10 个鼓件、165 个记录器 |
-| 演奏者 rig | 651 骨头 / 46 控件 / 30 曲线 / 82 节点；变量 `BoneControlPairMapping` 存在 |
-| 映射表 | 14 条，且 `H_L` 控件全局坐标 == `左手首` 骨头全局坐标 |
+| 网格 | body 30 个形态键、32 个材质；鼓组 11 个形态键、5 个材质；鼓槌/凳子静态网格 |
+| 演奏者 rig | 651 骨头 / 46 控件 / 30 曲线 / 77 节点；变量 `BoneControlPairMapping` 存在 |
+| 映射表 | **15 条**（不含 `controller_root`）；同步 15/15、失败 0；`H_L` 控件全局坐标 == `左手首` 骨头全局坐标 |
+| IK 链 | 15 条全对上：10 条手指/上半身（`Items` 逐骨相同）、2 条手臂（`EndBone=手首` / `ChainLength=3`）、2 条腿（`足D/ひざD/足首D` + `End Ctrl=F`） |
+| 分轴扭转 | 20 个 `CopyRotation` 节点，目标骨与权重逐条等于 Blender 的 `MD_Twist_*`（±0.0001），**全部在执行链上** |
+| 通道清单 | `Apply Float Channels To Curves` 的输入是 `((Type=Control,Name="なごみ"))`，不是骨骼清单 |
 | 鼓组 rig | 2 骨头 / 12 控件 / 11 `_beat` 曲线 / 3 节点；常量节点清单是米娅自己的 11 个通道 |
 | 序列 | `我开始摇滚了` 里有 `米娅_Body`、`米娅_DrumKit` 两个绑定，各有一条 Control Rig 轨道 |
 | 图表骨骼引用 | 没有任何指向不存在骨头的引用（只剩 `None` 占位） |
@@ -316,17 +319,19 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 
 | 脚本 | 对应步骤 | 说明 |
 |---|---|---|
-| `assemble_performer.py` | 1–2 | 生成/重建 `BB_` 一组、填引用、加载配置、生成两套 rig |
+| `import_fbx.py` | 0 | 读 `manifest.json` 导网格（骨骼/静态按清单）、导贴图、把材质接到 `M_mmd` 并设 `diffuse` |
+| `assemble_performer.py` | 1–2 | 生成/重建 `BB_` 一组、填引用、按 `performer` 段找数据文件、加载配置、生成两套 rig |
 | `bind_in_sequencer.py` | 3 | 加绑定 + 建 Control Rig 轨道 |
 | `setup_control_rig.py` | 5–6 | 初始化演奏者控件、乐器控件、映射变量（含自动编译） |
-| `fill_bone_mapping.py` | 7–8 | 从模板乐手读语义 → 换名 → 写表 → 同步 |
-| `copy_control_rig_graphs.py` | 9–10 | 跑两趟：`MODE="import"` 搬图表 → `MODE="patch"` 递归改引脚 + 修鼓组通道清单 |
+| `fill_bone_mapping.py` | 7–8 | 按 `rig.json` 写表 → 同步；`controller_root` 不在表里 |
+| `build_control_rig.py` | 9–10 | `MODE=copy` 搬图表 → `MODE=reconcile` 按 rig.json 复现约束（链/权重/删多余节点/通道清单） → `MODE=verify` 只读对账 |
 | `import_and_generate.py` | 11–12 | 导入演奏者数据 → 生成动画 → 量键数 |
 | `export_drummer_unreal.py` | 前置（Blender） | 从 `.blend` 导出 `is_unreal=true` 的 `.drummer` |
-| `verify_performer.py` | 验收 | 一次读全上面那张表 |
-| `ue_job.ps1` | 运行 | 投递到远程常驻编辑器并取回结果 JSON |
+| `verify_performer.py` | 验收 | 一次读全上面那张表，逐条对账 |
+| `ue_job.ps1` | 运行 | 投递到常驻编辑器（本机或另一台机器都行）并取回结果 JSON |
 | `launch_editor_visible.ps1` | 运行 | 用计划任务 `/it` 把编辑器起在作者的交互会话里（这样他才看得见） |
-| `build_player.py` / `add_sockets.mjs` / `send_job.ps1` | 零件拼装的旧脚本 | 早期一次性脚本，仍可用 |
+| （钢琴） | — | 没有钢琴一键脚本；按 [references/keyripple.md](references/keyripple.md) 的步骤，用 `import_fbx`、`bind_in_sequencer` 和自定义小脚本组合，每步保存 |
+| `copy_control_rig_graphs.py` / `build_player.py` / `add_sockets.mjs` | 旧脚本 | 被 `build_control_rig.py` / `assemble_performer.py` 取代，留作对照 |
 
 所有脚本顶部都有 `CONFIG`，角色名、资产路径、序列路径、模板乐手都在那里改。
 
@@ -337,11 +342,12 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
    现在会同步编译；绕开它自己加变量时要自己补 `compile_blueprint`。
 3. **结构体字段名在 Python 里是去掉 `b` 前缀的**：`bSuccess` → `success`、`bSequencerOpen` → `sequencer_open`。
    按 UE 里的原名取会抛 `has no attribute`，用 `getattr` 兜两种写法再判。
-4. **文本替换改骨骼名不可靠**：折叠节点内部图表替换不到，必须按图表+引脚改默认值。
+4. **改骨骼名要在导入前的图表文本里做**：导入后按引脚改，折叠图里的 `Return` 节点路径在控制器里找不到
+   （报 `Cannot find pin`）；文本替换能覆盖全部节点，替换完再导入。
 5. **`BoneControlPair`（插件内部结构）≠ `MusicDollBoneControlPairInfo`（工具集入参）**：传错类型报 `Cannot nativize`。
 6. **鼓组的通道清单是「源乐手」的**：只抄节点不改清单，形变静默不动。
 7. **辛焱的 rig 不在「我开始摇滚了」里**（只有夜兰在）：想抄模板先确认目标序列里到底绑着谁。
-8. **数据文件路径跨机器失效**（渲染机没有 H 盘）：拷过去加载完再把属性改回惯例路径；
+8. **数据文件路径跨机器失效**（没有同样的盘符）：拷过去加载完再把属性改回惯例路径；
    `.beatbloom` 里的两个 `.animation` 路径也要一并处理，否则生成动画静默产出 0 个键。
 9. **DLL 不能跨源码版本混装**：只换部分插件 DLL，类布局不一致会长出垃圾数字（-257 条记录器）。成套拷。
 10. **子级变换要按相对变换判断**：`get_actor_location()` 是世界坐标，挂在父级下面时一定等于父级，
@@ -350,6 +356,58 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 12. **socket 会随重导人物网格一起消失**：重导后要重建 socket，否则鼓槌挂在空名字上（attach 仍返回 True）。
 13. **`StaticMesh.materials` 在 Python 里 protected**：读材质槽要从 SkeletalMesh 读。
 14. **编辑器必须 `-nullrhi` 才能在无桌面会话里跑**：否则初始化 D3D 交换链直接 Fatal；代价是没有视口截图。
+15. **折叠节点里的数组改不动**：`Items` 是从 `CollapseNode.Value` 连进来的，写折叠节点的引脚默认值不生效；
+    要 `break_link` 之后把数组写回 `Items` 引脚本身。
+16. **删折叠节点会把内部常量内联回主图**：名字撞上喂 `Apply Float Channels To Curves` 的 `ItemArray`，
+    通道清单被骨骼清单顶掉——表情/眨眼静默不动。删完必须重置通道清单。
+17. **`add_link` 会顶掉同一根引脚的旧出边**：补节点时把原来那一段接断，节点还在但永远不执行。
+    补完要按语义重排整段并逐个确认「每个节点都有入边」。
+18. **给 `AssetImportTask` 设 `FbxImportUI` 会丢形态键**：实测同一份 fbx，默认 task 导进来 30 个形态键，
+    设了 `import_as_skeletal/mesh_type_to_import` 之后变成 0 个。默认 task 先试，数不够再强制骨骼网格。
+19. **`KEEP_RELATIVE` 不是"保持世界位置"**：它保持的是相对变换，而新 spawn 的 actor 相对变换等于世界坐标，
+    挂到父级后会再叠一次父级位置（米娅那次三个子物体都偏了 1570）。挂子物体用 `SNAP_TO_TARGET`，
+    然后断言相对变换是 0/0/1。
+20. **清理只删演奏者自己的目录**：被多个演奏者共用的公共资产目录（公共材质等），删掉会让其它演奏者一起坏。
+    误删后的恢复：从另一份同版本工程的同一路径把原始 `.uasset` 拷回，重载关卡即可——运行时材质实例的
+    父级会随关卡重载重新解析，不用手动重连。具体到钢琴的 `MAT_Key_*` 见
+    [references/keyripple.md](references/keyripple.md)。
+21. **逐个资产保存会生成缩略图**：在带渲染的编辑器里连续保存几十个材质，缩略图渲染会把显存吃满，
+    12 GB 卡上实测触发 D3D `E_OUTOFMEMORY` 卡死。无头模式没有这个问题；有渲染时改成最后统一保存，
+    或分小批。
+22. **静态网格子物体 attach 前要先 `set_mobility(MOVABLE)`**：否则 `attach_to_actor` 静默返回 False，
+    相对位置也归不了零（骨骼网格子物体不受影响）。
+23. **跨骨架搬图表，骨名替换要全局**：只替换 `Name=\"...\"` 形式会漏掉裸的 `DefaultValue=\"骨名\"`，
+    链里的骨仍然指向旧骨架。按旧名在整个文本里替换，再导入。
+24. **无头编辑器进程要脱离启动会话**：从 shell 直接 `Start-Process` 起的编辑器，可能随父进程退出被一起杀掉；
+    用计划任务或 WMI `Win32_Process::Create` 起，确认 PID 后再说它活着。
+25. **`ImportPerformerData` 只接了鼓手**：对 StringFlow 调用会返回「只有鼓手接了这个入口」。
+    提琴用 Actor 自己的 `import_recorder_info(path)`（同样是 `is_unreal=true` 的那份）。
+26. **形态键导入开关在 `skeletal_mesh_import_data` 上**：`FbxImportUI` 没有
+    `import_morph_targets` 字段；不设它，形态键 fbx 导进来 `morph_targets = 0`，不报错。
+27. **图表重试会撞事件名**：目标 rig 已有图时再 `import_nodes_from_text` 报
+    `An event named Forwards Solve already exists`，`remove_node` 清不掉事件。要重来就删 rig 重建，
+    别在原图上清节点（半途失败会留下半张图）。
+28. **覆盖 `PACKAGE_DIR` 后要重拼 `RIG_SPEC_PATH`**：脚本顶部的 `RIG_SPEC_PATH` 是导入时算的，
+    不重拼就还在读上一个乐器（鼓手）的 `rig.json`——手指 IK 全按错的控制名跳过，扭转也会多算。
+29. **没有腿 IK 的图表，复制旋转入口不是 `Sequence.E`**：提琴图里入口是 `Sequence.H`。
+    照鼓手的 `E → 腿 → CopyRotation` 重排会把入口留空，第一条 CopyRotation 变孤儿。
+30. **源图会比 `rig.json` 多几条 CopyRotation**：琴有 `左手捩3/2`，米娅没有。不按
+    `rig.json` 删掉就是留着别人的扭转权重；删完要重排整段并确认每条都有入边。
+31. **`InspectAssembly` 对 StringFlow 的 instrument rig 是假信息**：它会报成演奏者 rig（60 控件），
+    工具集内部是按鼓手的属性反查的。真正的乐器初始化看 strings 绑定上的轨道（84 控件）。
+32. **生成完要把播放范围扩到段落末尾**：Control Rig 段落的 `end` 是显示帧（60 fps），
+    提琴数据到 22757，而序列原来只有 9600；不扩就只播前 160 秒。没有 `has_end_frame()` 的段落跳过。
+33. **提琴动画数据有 `_blender` / `_unreal` 两份，不能混用**：`_blender` 是给 Blender 骨架算的
+    局部值（首帧 `H_L` 约 `(0.19, 0.02, 0.33)`），`_unreal` 是 UE 坐标的绝对值
+    （约 `(17.18, 35.28, 137.36)`）。拿 Blender 版喂 UE，手会缩在脚边。没有 Unreal 版就用
+    Unreal 角色重跑 CLI（`--avatar ..._unreal.violinist --mode all`），生成后抽查第一帧数值量级。
+34. **父级修复后的 `.blend` 可能把单位改成 0.1**：导出闸门要 0.01，否则整只模型放大 10 倍。
+    在**导出的工作副本**上改回 0.01，不要改作者的源文件；几何本身不用再缩放。
+35. **`.violinist` 的 recorder 值可能是「局部值」而不是世界值**：修过父级之后，
+    `H_L/HP_L/Bow` 会按 `controller_root` 的逆、`H_R/右手` 按 `Bow_Controller` 的逆导出。
+    UE 的 `ImportRecorderInfo` 走 `SetControlLocalTransform`，局部值才是对的；不要拿它和
+    Blender 控件的世界坐标硬比。判据是生成后 `H_L.Location` 的首键等于源 JSON 的局部 X，
+    且 `H_L` 的父控件是 `controller_root`、`H_R` 的父控件是 `Bow_Controller`。
 
 ## 17. 参照
 

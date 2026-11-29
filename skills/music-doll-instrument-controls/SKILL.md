@@ -103,6 +103,11 @@ config.setup_all_objects()
 | 乐器根 / 弓 / 触弦点 | `controller_root` `Bow_Controller` `String_Touch_Point` | 固定乐器根 |
 | ext 辅助控件 | `ext_1_L`…`ext_T_R` | 位置由 driver 推、+X 由 Damped Track 指向手掌 |
 
+**琴弓不是骨、也不是控件**：琴弓网格挂在 `Bow_Controller` 下面，骨架里没有对应的骨。导出到 UE 时
+要另外加一根无父级的 `bow` 骨（静止矩阵 = `Bow_Controller` 的世界矩阵），让琴弓 Copy 到控件上再
+导出；这一步在导出工作副本里做，不写回这个模型的源文件。见 `music-doll-export-to-fbx` 的
+「真实父级怎么判」。
+
 **刚建出来的实际控件全在原点**（`create_or_update_object` 用 `location=(0,0,0)`），
 所以第 4 步必须逐个摆。
 

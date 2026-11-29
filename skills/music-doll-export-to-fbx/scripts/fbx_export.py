@@ -20,6 +20,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import fbx_common
+import fbx_rigspec
 
 
 def default_out_dir(source_blend):
@@ -41,6 +42,55 @@ def print_unit_table(plan):
             parent_text = "世界原点（原地摆放）"
         rows.append([unit["file"], parent_text, str(sum(record["vertices"] for record in unit["meshes"]))])
     fbx_common.print_table(["fbx", "进 UE 之后怎么放", "顶点"], rows)
+
+
+def collect_texture_usage(plan):
+    """材质 → 贴图文件：只收导出部件真正用到的图。"""
+    usage = {}
+    for unit in plan["units"]:
+        for record in unit["meshes"]:
+            for material_name, info in (record.get("material_textures") or {}).items():
+                for image_name in info.get("images", []):
+                    usage.setdefault(image_name, set()).add(material_name)
+    return usage
+
+
+def export_textures(plan, out_dir):
+    """把用到的图从 .blend 里另存成 png，随 fbx 一起给 Unreal。"""
+    usage = collect_texture_usage(plan)
+    if not usage:
+        return []
+    texture_dir = os.path.join(out_dir, "textures")
+    os.makedirs(texture_dir, exist_ok=True)
+    written = []
+    used_names = set()
+    for image_name in sorted(usage):
+        image = bpy.data.images.get(image_name)
+        if image is None:
+            continue
+        safe_name = os.path.splitext(os.path.basename(image_name.replace("\\", "/")))[0]
+        unique_name = safe_name
+        counter = 2
+        while unique_name.lower() in used_names:
+            unique_name = f"{safe_name}_{counter}"
+            counter += 1
+        used_names.add(unique_name.lower())
+        file_name = unique_name + ".png"
+        path = os.path.join(texture_dir, file_name)
+        try:
+            image.save(filepath=path, save_copy=True)
+        except Exception as error:
+            print(f"  ! 贴图 {image_name} 另存失败：{error}")
+            continue
+        written.append({
+            "image": image_name,
+            "file": "textures/" + file_name,
+            "name": safe_name,
+            "materials": sorted(usage[image_name]),
+            "bytes": os.path.getsize(path),
+        })
+        print(f"  贴图 {safe_name}.png（{os.path.getsize(path) / 1024:.0f} KB）")
+    return written
 
 
 def main():
@@ -151,6 +201,9 @@ def main():
 
     armature_obj.data.pose_position = plan["armature"]["original_pose_position"]
 
+    # ---- 控制体系（约束）清单：Unreal 的 Control Rig 要按它复现，不是照抄别的乐手 ----
+    rig_spec = fbx_rigspec.collect(armature_obj, {})
+
     # ---- 装配清单 ----
     manifest = {
         "schema": fbx_common.SCHEMA,
@@ -161,6 +214,14 @@ def main():
         "export_frame": plan["frame"],
         "unit": plan["unit"],
         "armature": plan["armature"],
+        "performer": rig_spec["performer"],
+        "rig_file": "rig.json",
+        "rig_summary": {
+            "ik_chains": len(rig_spec["ik_chains"]),
+            "copy_rotations": len(rig_spec["copy_rotations"]),
+            "bone_control_mapping": len(rig_spec["bone_control_mapping"]),
+            "constraint_counts": rig_spec["constraint_counts"],
+        },
         "export_options": {
             key: (sorted(value) if isinstance(value, set) else value)
             for key, value in fbx_common.FBX_EXPORT_OPTIONS.items()
@@ -181,7 +242,9 @@ def main():
         manifest["units"].append(unit)
 
     manifest["assembly"] = build_assembly_section(manifest["units"])
+    manifest["textures"] = export_textures(plan, out_dir)
     fbx_common.save_json(os.path.join(out_dir, "manifest.json"), manifest)
+    fbx_common.save_json(os.path.join(out_dir, "rig.json"), rig_spec)
 
     print("")
     print("== 装配清单 ==")

@@ -265,6 +265,134 @@ def gate_skeletal_mesh_origin(armature_obj, depsgraph):
     }
 
 
+# ---------------------------------------------------------------------------
+# 父级绑定闸门
+# ---------------------------------------------------------------------------
+
+# 「父级 × 本地 ≠ 真实位置」的判据。坐标量级上百时 float32 噪声约 1e-5，
+# 真实的绑定错误都在 1e-2 以上，所以 1e-3 既能挡住问题也不会误报。
+PARENT_BINDING_TRANSLATION_TOLERANCE_UNITS = 1e-3
+PARENT_BINDING_RELATIVE_TOLERANCE = 1e-6
+PARENT_BINDING_ROTATION_TOLERANCE_DEG = 0.05
+
+# 父级逆矩阵与单位阵的偏差小于这个量级就当成单位阵：存盘/桥接软件留下的浮点脏値
+# （实测 1e-5 级，位置差不足 0.01 mm）不影响任何结果；真正的「保留变换」误绑
+# 是 1e-1 以上，中间隔着四个数量级，不会混淆。
+PARENT_INVERSE_NEGLIGIBLE = 1e-3
+
+
+def effective_parent_matrix(obj):
+    """父级在「父级 × 本地」里贡献的那个矩阵（与 BKE_object_get_parent_matrix 同口径）。
+
+    骨骼父级要换成「骨架世界 × 姿态骨骼 × 骨长偏移」，其余父级类型这里不支持，返回 None。
+    """
+    parent = obj.parent
+    if parent is None:
+        return None
+    if obj.parent_type == "BONE":
+        if parent.type != "ARMATURE" or obj.parent_bone not in parent.pose.bones:
+            return None
+        pose_bone = parent.pose.bones[obj.parent_bone]
+        bone = parent.data.bones.get(obj.parent_bone)
+        bone_length = bone.length if bone is not None else 0.0
+        factor = getattr(obj, "parent_bone_head_tail_factor", 1.0)
+        return (parent.matrix_world
+                @ pose_bone.matrix
+                @ mathutils.Matrix.Translation((0.0, bone_length * factor, 0.0)))
+    if obj.parent_type == "OBJECT":
+        return parent.matrix_world
+    return None
+
+
+def has_enabled_constraint(obj):
+    return any(not constraint.mute and constraint.influence > 0.0 for constraint in obj.constraints)
+
+
+def local_matrix_without_inverse(obj):
+    """物体相对父级的本地矩阵，去掉 parent inverse 之后的样子。
+
+    Blender 的关系是 `父亲世界 × parent_inverse × 本地 = 世界`，而 `matrix_local` 正是
+    「父亲世界到物体世界」的那一段（含 delta transform）。所以把 parent inverse 除回去，
+    就是引擎/导出端会用的「本地变换」。
+    """
+    try:
+        return obj.matrix_parent_inverse.inverted() @ obj.matrix_local
+    except ValueError:
+        return obj.matrix_basis
+
+
+def parent_binding_offenders(scene):
+    """返回 (坏绑定列表, 被自身约束解释的数量, 父级逆矩阵非单位的物体名)。
+
+    坏绑定 = 「父级世界 × 本地」与物体真实世界位置对不上，且没有约束能解释。
+    这种物体在 Blender 里看着是对的（Blender 还会乘 parent inverse），
+    但引擎/导出端只算「父级 × 本地」，原样导出会整体错位。
+    """
+    offenders = []
+    explained = 0
+    keep_transform_traces = []
+    for obj in scene.objects:
+        if obj.parent is None:
+            continue
+        parent_matrix = effective_parent_matrix(obj)
+        if parent_matrix is None:
+            continue
+        if not is_identity(obj.matrix_parent_inverse, tolerance=PARENT_INVERSE_NEGLIGIBLE):
+            keep_transform_traces.append(obj.name)
+        engine = parent_matrix @ local_matrix_without_inverse(obj)
+        world = obj.matrix_world
+        translation_error = (engine.translation - world.translation).length
+        rotation_error = math.degrees(
+            engine.to_quaternion().rotation_difference(world.to_quaternion()).angle)
+        tolerance = max(PARENT_BINDING_TRANSLATION_TOLERANCE_UNITS,
+                        PARENT_BINDING_RELATIVE_TOLERANCE * world.translation.length)
+        if translation_error <= tolerance and rotation_error <= PARENT_BINDING_ROTATION_TOLERANCE_DEG:
+            continue
+        if has_enabled_constraint(obj):
+            explained += 1
+            continue
+        offenders.append({
+            "name": obj.name,
+            "parent": obj.parent.name,
+            "translation_units": round(translation_error, 3),
+            "translation_mm": round(translation_error * millimetres_per_unit(scene), 3),
+            "rotation_deg": round(rotation_error, 2),
+        })
+    offenders.sort(key=lambda row: -row["translation_units"])
+    return offenders, explained, keep_transform_traces
+
+
+def gate_parent_binding(scene):
+    offenders, explained, keep_transform_traces = parent_binding_offenders(scene)
+    if offenders:
+        worst = offenders[0]
+        sample = "，".join(
+            f"{row['name']}（偏 {row['translation_mm']:.1f} mm / {row['rotation_deg']:.2f}°）"
+            for row in offenders[:5])
+        more = f" 等 {len(offenders)} 个" if len(offenders) > 5 else ""
+        detail = (f"父级 × 本地 ≠ 真实位置：{sample}{more}；"
+                  f"另有 {explained} 个由自身约束解释、已排除")
+        if keep_transform_traces:
+            detail += f"；{len(keep_transform_traces)} 个物体的父级逆矩阵不是单位阵（元凶）"
+    else:
+        detail = f"所有有父级的物体都对得上（{explained} 个由自身约束解释、已排除）"
+        if keep_transform_traces:
+            detail += f"；{len(keep_transform_traces)} 个带非单位父级逆矩阵但位置仍然一致"
+    return {
+        "id": "parent_binding_sane",
+        "ok": not offenders,
+        "detail": detail,
+        "offenders": offenders,
+        "keep_transform_count": len(keep_transform_traces),
+        "fix": (
+            "这个文件是按「保留变换地挂父级」建的：物体显示正确，但引擎只算父级 × 本地，导出后整体错位。"
+            "先把父级逆矩阵归零（选定物体 → 物体属性 → 父级 → 清空父级逆矩阵），"
+            "再用演奏者数据文件按「旧逆矩阵 × 记录值」重算一遍；"
+            "批量检查/修复见 skills/music-doll-export-to-fbx/scripts/parent_binding_check.py。"
+        ),
+    }
+
+
 def resolve_armature(scene, requested_name):
     armatures = sorted([obj for obj in scene.objects if obj.type == "ARMATURE"], key=lambda item: item.name)
     if requested_name:
@@ -359,7 +487,22 @@ def material_texture_report(mesh_obj):
         if not images:
             continue
         has_principled = any(node.type == "BSDF_PRINCIPLED" for node in material.node_tree.nodes)
-        report[material.name] = {"images": images, "exportable": has_principled}
+        base_color = []
+        for node in material.node_tree.nodes:
+            if node.type != "BSDF_PRINCIPLED":
+                continue
+            socket = node.inputs.get("Base Color")
+            if socket is None:
+                continue
+            for link in socket.links:
+                upstream = link.from_node
+                if getattr(upstream, "image", None) is not None:
+                    base_color.append(upstream.image.name)
+        report[material.name] = {
+            "images": images,
+            "base_color": base_color,
+            "exportable": has_principled,
+        }
     return report
 
 
@@ -653,6 +796,7 @@ def build_plan(scene, options):
 
     plan["gates"].append(gate_armature_origin(armature_obj))
     plan["gates"].append(gate_skeletal_mesh_origin(armature_obj, depsgraph))
+    plan["gates"].append(gate_parent_binding(scene))
 
     millimetres = millimetres_per_unit(scene)
     prefix = derive_prefix(armature_obj, options["prefix"])
@@ -810,6 +954,11 @@ def bake_duplicate(source_obj, bake_matrix):
     duplicate.data = source_obj.data.copy()
     duplicate.parent = None
     duplicate.matrix_parent_inverse = mathutils.Matrix.Identity(4)
+    # 复制品只用来导出烘焙后的顶点；源物体的约束/动画会把算好的矩阵再顶掉
+    # （琴弓这类「控件 → mesh」的部件，约束会把副本拉回控件位置）。
+    for constraint in list(duplicate.constraints):
+        duplicate.constraints.remove(constraint)
+    duplicate.animation_data_clear()
     bpy.context.scene.collection.objects.link(duplicate)
 
     # 让副本在 fbx 里用回原名：先把源改个后缀，副本再占原名
