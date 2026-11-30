@@ -99,7 +99,7 @@ Unreal 里能出动画的演奏者
 agent 在这一步能做的是**前后体检**——进之前查单位、缩放、父级逆矩阵，出来之后查基准值是否被写进去、
 有没有残留的空父级偏移——以及给出一张"人要做哪几下"的清单，但它不该替你摆姿势。
 
-四个 skill 都在仓库的 `skills/` 目录下，每个技能一个文件夹，里面是 `SKILL.md`（判据、实测数字、踩过的坑、完整命令）加一个 `scripts/`。用的时候把这个文件夹放进你所用 agent 的技能目录（各家的位置不一样，看它自己的文档），做软链接最省事：仓库一改，agent 下次就用上新版。
+五个 skill 都在仓库的 `skills/` 目录下，每个技能一个文件夹，里面是 `SKILL.md`（判据、实测数字、踩过的坑、完整命令）加一个 `scripts/`。用的时候把这个文件夹放进你所用 agent 的技能目录（各家的位置不一样，看它自己的文档），做软链接最省事：仓库一改，agent 下次就用上新版。
 
 不想用 git 的话，官网也有一份镜像和一页给 agent 看的入口说明：<https://musicdoll.online/agent>（纯文本版：<https://musicdoll.online/agent.md>）。
 
@@ -117,6 +117,7 @@ blender -b --factory-startup -P skills/music-doll-rig/scripts/rig_analyze.py -- 
 - `music-doll-instrument-controls` 在同一个演奏者（米娅-星彩）的六个乐器版本上都装完并且独立验收通过了；
 - `music-doll-export-to-fbx` 在架子鼓那份文件上导出了 5 个 fbx，回导验收 92 项全过；
 - `music-doll-assemble-in-unreal` 在架子鼓（米娅）和小提琴上各走完一遍：拼装、两套 Control Rig、Sequencer 绑定、生成动画都能跑通；钢琴走它第 13b 节的变体；
+- `music-doll-retarget-in-unreal` 在米娅小提琴上建好了两套 retarget 资产（标准动画包与 mixamo 各一套 IK Rig + IK Retargeter），各用一条真实动画端到端验证：肢体方向误差 ≤ 3.1°、长度一致；
 - 还没实测的形态：控制器骨架（`Skirk`）、Rigify 版骨架、大提琴与竖琴的控件安装。
 
 ## 项目里都有什么
@@ -139,7 +140,8 @@ music_doll_blender/
 │   ├── music-doll-rig/
 │   ├── music-doll-instrument-controls/
 │   ├── music-doll-export-to-fbx/
-│   └── music-doll-assemble-in-unreal/
+│   ├── music-doll-assemble-in-unreal/
+│   └── music-doll-retarget-in-unreal/
 ├── LICENSE             # MIT
 ├── build.bat           # 打包脚本：src/ → music_doll_blender.zip
 └── music_doll_blender.zip  # 分发包（本地生成）

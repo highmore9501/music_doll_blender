@@ -115,6 +115,7 @@ The set is still evolving. Where it stands now:
 - `music-doll-instrument-controls` has been installed and independently verified on six instrument versions of the same performer (Mia);
 - `music-doll-export-to-fbx` exported 5 fbx from the drum file and passed all 92 verification items on re-import;
 - `music-doll-assemble-in-unreal` has been run through once on drums (Mia) and once on violin: assembly, the two Control Rigs, Sequencer binding and animation generation all work; piano goes through its section 13b variant;
+- `music-doll-retarget-in-unreal` built two retarget sets for violin Mia (one for the standard animation pack, one for mixamo, each an IK Rig + IK Retargeter) and verified each end to end with a real animation: limb direction error ≤ 3.1°, matching length;
 - Not yet tested: control-rig skeletons (`Skirk`), Rigify skeletons, and control installation for cello and harp.
 
 ## Repository layout
@@ -137,7 +138,8 @@ music_doll_blender/
 │   ├── music-doll-rig/
 │   ├── music-doll-instrument-controls/
 │   ├── music-doll-export-to-fbx/
-│   └── music-doll-assemble-in-unreal/
+│   ├── music-doll-assemble-in-unreal/
+│   └── music-doll-retarget-in-unreal/
 ├── LICENSE             # MIT
 ├── build.bat           # Packaging: src/ → music_doll_blender.zip
 └── music_doll_blender.zip  # Distribution package (built locally)
