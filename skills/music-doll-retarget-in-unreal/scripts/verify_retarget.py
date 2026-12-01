@@ -49,6 +49,74 @@ def load_asset_safe(path):
     return asset
 
 
+def field(settings, name):
+    try:
+        return settings.get_editor_property(name)
+    except Exception:  # noqa: BLE001
+        return getattr(settings, name, None)
+
+
+def check_fbik(rig_controller, retargeter):
+    """检查目标 rig 的 FullBodyIK 与 Retargeter 里的 IK op 接线是否齐全。
+
+    只看资产结构：solver 在不在、goal 有没有挂到链上并且连进 solver、每根骨有没有设置、
+    Retargeter 里 Run IK Rig op 有没有链、有没有 Retarget IK Goals 子 op。
+    IK 是否参与烘焙由 op 的 enabled 决定，这里只记录，不判失败。
+    """
+    checks = {}
+    solver_index = None
+    solver_controller = None
+    for index in range(rig_controller.get_num_solvers()):
+        candidate = rig_controller.get_solver_controller(index)
+        if type(candidate).__name__ == "IKRigFBIKController":
+            solver_index, solver_controller = index, candidate
+            break
+    goals = [str(goal.get_editor_property("goal_name")) for goal in rig_controller.get_all_goals()]
+    checks["goal_count"] = len(goals)
+    checks["solver_present"] = solver_controller is not None
+    if solver_controller is not None:
+        settings = solver_controller.get_solver_settings()
+        checks["solver_root"] = str(field(settings, "root_bone"))
+        checks["iterations"] = int(field(settings, "iterations"))
+        connected = [goal for goal in goals
+                     if rig_controller.is_goal_connected_to_solver(unreal.Name(goal), solver_index)]
+        checks["connected_goals"] = len(connected)
+        non_default = 0
+        mesh = rig_controller.get_skeletal_mesh()
+        skeleton = mesh.get_editor_property("skeleton")
+        for bone_name in skeleton.get_reference_pose().get_bone_names():
+            bone_settings = solver_controller.get_bone_settings(bone_name)
+            if bone_settings is None:
+                continue
+            if (field(bone_settings, "rotation_stiffness") or field(bone_settings, "position_stiffness")
+                    or field(bone_settings, "use_preferred_angles")):
+                non_default += 1
+        checks["bone_settings_non_default"] = non_default
+
+    controller = unreal.IKRetargeterController.get_controller(retargeter)
+    run_index = None
+    goal_op = False
+    for index in range(controller.get_num_retarget_ops()):
+        class_name = type(controller.get_op_controller(index)).__name__
+        if class_name == "IKRetargetRunIKRigController":
+            run_index = index
+        elif class_name == "IKRetargetIKChainsController":
+            goal_op = True
+    checks["ik_goals_op"] = goal_op
+    if run_index is not None:
+        run_settings = controller.get_op_controller(run_index).get_settings()
+        checks["run_ik_chains"] = len(run_settings.chains)
+        checks["run_ik_enabled"] = bool(controller.get_retarget_op_enabled(run_index))
+    checks["pass"] = bool(
+        checks["solver_present"]
+        and checks["goal_count"] > 0
+        and checks.get("connected_goals", 0) >= checks["goal_count"]
+        and checks.get("bone_settings_non_default", 0) > 0
+        and checks.get("run_ik_chains", 0) > 0
+        and checks["ik_goals_op"])
+    return checks
+
+
 def main():
     with open(CONFIG_PATH, encoding="utf-8") as handle:
         config = json.load(handle)
@@ -71,6 +139,7 @@ def main():
             continue
 
         rig_controller = unreal.IKRigController.get_controller(rig)
+        info["fbik"] = check_fbik(rig_controller, retargeter)
         pairs = source_config.get("test_pairs")
         if not pairs:
             info["error"] = "配置里缺少 test_pairs（源骨架上每条链的起止骨）"
@@ -127,8 +196,10 @@ def main():
     return report
 
 
-result = main()
-out_path = unreal.Paths.combine([unreal.Paths.project_saved_dir(), OUTPUT_NAME])
-with open(out_path, "w", encoding="utf-8") as handle:
-    json.dump(result, handle, indent=2, ensure_ascii=False, default=str)
-unreal.log("VERIFY RETARGET DONE " + out_path)
+# 被批量脚本 import 时只取函数，不执行 main。
+if not os.environ.get("RETARGET_IMPORT_ONLY"):
+    result = main()
+    out_path = unreal.Paths.combine([unreal.Paths.project_saved_dir(), OUTPUT_NAME])
+    with open(out_path, "w", encoding="utf-8") as handle:
+        json.dump(result, handle, indent=2, ensure_ascii=False, default=str)
+    unreal.log("VERIFY RETARGET DONE " + out_path)

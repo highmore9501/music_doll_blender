@@ -4,7 +4,8 @@
 从骨骼自定义属性（beat_bloom_state_data）读写，
 导出格式保持扁平键名以兼容 Rust 侧消费：
   RECORDER_INFO  → <component>_<state>_<ctrl_short>
-                   有多条打法时 → <component>#<technique>_<state>_<ctrl_short>
+                   鼓组给这颗组件声明了该打法时 →
+                     <component>#<technique>_<state>_<ctrl_short>
   MAPPING_HELPERS → Middle_Hand_A/B/C/D、Head_Control_A/B/C/D、Left_Hand_A/B/C/D、Right_Hand_A/B/C/D
 """
 
@@ -57,32 +58,52 @@ def _resolve_pole_obj(cfg, pole_short: str):
 
 # ── 导出 ──────────────────────────────────────────────────────
 
-def _needs_technique_key(comp: dict, techniques: dict) -> bool:
-    """这颗鼓的姿态键要不要带 `#<打法>` 段。
+def _declared_technique_ids(component: dict) -> set:
+    """这颗组件在鼓组配置里声明了哪些打法 id。
 
-    带的条件：鼓组里给某条肢体声明了两种以上打法，或者数据里本来就有多条。
-    只有一条时不带，这样没用到多打法的角色文件导出来和以前完全一致。
+    普通鼓件按肢体分别声明（`drivable_limbs[].techniques`），特殊动作的打法
+    直接挂在动作对象上（`techniques`），两处取并集。
     """
-    if len(techniques) > 1:
-        return True
-    for entry in comp.get("drivable_limbs", []) or []:
-        if isinstance(entry, dict) and len(entry.get("techniques", []) or []) > 1:
-            return True
-    return len(comp.get("techniques", []) or []) > 1
+    declared_ids = set()
+    for drivable_entry in component.get("drivable_limbs", []) or []:
+        if not isinstance(drivable_entry, dict):
+            continue
+        for technique in drivable_entry.get("techniques", []) or []:
+            if isinstance(technique, dict) and technique.get("id"):
+                declared_ids.add(technique["id"])
+    for technique in component.get("techniques", []) or []:
+        if isinstance(technique, dict) and technique.get("id"):
+            declared_ids.add(technique["id"])
+    return declared_ids
 
 
-def _techniques_to_export(techniques: dict, needs_technique_key: bool) -> list:
-    """这次要导出哪些打法。
+def _techniques_to_export(component: dict, techniques: dict) -> list:
+    """这次导出哪些打法，以及每条打法对应的键名前缀 [(打法数据, 前缀)]。
 
-    不带 `#` 的键名放不下第二条打法，所以那种情况只导出一条（优先 default）。
+    键名规则与 Rust 端 `drum_kit_key_prefix` 一致：
+    - 鼓组声明了的打法 → `<组件>#<打法>`；
+    - 没声明过的打法（含空 id 的旧数据）只是那条隐式默认打法 → 前缀就是
+      组件名，键名里不带 `#`，更不会出现 `#default` 或 `#_`；
+    - 没带 `#` 的键名放不下第二条默认打法，所以这类打法只导出其中一条
+      （优先 default），组件一条打法都没声明时也就是只导这一条。
     """
     if not techniques:
         return []
-    if needs_technique_key:
-        return sorted(techniques.items())
-    if DEFAULT_TECHNIQUE in techniques:
-        return [(DEFAULT_TECHNIQUE, techniques[DEFAULT_TECHNIQUE])]
-    return [next(iter(sorted(techniques.items())))]
+
+    declared_ids = _declared_technique_ids(component)
+    exports = []
+    for technique_id in sorted(techniques):
+        if technique_id and technique_id in declared_ids:
+            exports.append(
+                (techniques[technique_id], f"{component['name']}#{technique_id}"))
+
+    undeclared_ids = [technique_id for technique_id in techniques
+                      if not (technique_id and technique_id in declared_ids)]
+    if undeclared_ids:
+        default_id = (DEFAULT_TECHNIQUE if DEFAULT_TECHNIQUE in undeclared_ids
+                      else sorted(undeclared_ids)[0])
+        exports.append((techniques[default_id], component["name"]))
+    return exports
 
 
 def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
@@ -107,13 +128,10 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
     for comp in all_components:
         comp_name = comp["name"]
         techniques = component_techniques(state_data, comp_name)
-        needs_technique_key = _needs_technique_key(comp, techniques)
 
-        for technique_id, technique_data in _techniques_to_export(
-                techniques, needs_technique_key):
+        for technique_data, prefix in _techniques_to_export(comp, techniques):
             poses = (technique_data.get(POSES_KEY, {})
                      if isinstance(technique_data, dict) else {})
-            prefix = f"{comp_name}#{technique_id}" if needs_technique_key else comp_name
 
             for state_name, ctrl_map in poses.items():
                 if not isinstance(ctrl_map, dict):
@@ -233,6 +251,8 @@ def _split_recorder_key(flat_key: str, component_names: set):
 
     带 `#` 的新格式：`<组件>#<打法>_<状态>_<控件>`，打法 id 夹在组件名与状态之间。
     不带的是老格式，等价于一条 `default`。
+    `#` 后面是空的（`<组件>#_<状态>_<控件>`，旧文件里有这种畸形键）也等价于
+    没打法，同样归到 `default`。
     组件名按最长优先匹配，避免短名抢走长名的键（"Tom" vs "Tom_Low"）。
     """
     rest_str = ""
@@ -243,6 +263,8 @@ def _split_recorder_key(flat_key: str, component_names: set):
         technique_id = DEFAULT_TECHNIQUE
         if "_" in rest:
             technique_id, rest_str = rest.split("_", 1)
+            if not technique_id:
+                technique_id = DEFAULT_TECHNIQUE
         else:
             return None
     else:

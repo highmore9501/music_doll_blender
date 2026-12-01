@@ -1,6 +1,6 @@
 ---
 name: music-doll-retarget-in-unreal
-description: 在 Unreal 里把外部动画重定向到某个角色骨架上：先问清动画资产在哪、每批动画挂在哪个 Skeleton，再识别目标骨架的脊柱/手臂/腿/头颈该用哪起止骨，最后用脚本批量建 IK Rig + IK Retargeter 并做数值验收。支持任意数量的动画源（不是只针对某一两个包），也适用于非 MusicDoll 的普通角色。当用户说「把这些动画套到这个角色身上」「给这个角色做 retarget」「mixamo / 动作包的动作用到我的人物」「IK Rig / IK Retargeter 怎么建」「retarget 完手臂是歪的」「重定向动画放哪」时使用。English trigger phrases — "retarget these animations onto this character", "set up an IK Rig and IK Retargeter", "retarget mixamo animations", "the retargeted arms are wrong".
+description: 在 Unreal 里把外部动画重定向到某个角色骨架上：先问清动画资产在哪、每批动画挂在哪个 Skeleton，再识别目标骨架的脊柱/手臂/腿/头颈该用哪起止骨，最后用脚本批量建 IK Rig + IK Retargeter 并做数值验收。建目标 IK Rig 时会一并补上源 rig 的 FullBodyIK（根骨、四肢 effector、各关节的 FullBodyIK bone settings），并接进 Retargeter 的 Run IK Rig op。支持任意数量的动画源（不是只针对某一两个包），也适用于非 MusicDoll 的普通角色。当用户说「把这些动画套到这个角色身上」「给这个角色做 retarget」「mixamo / 动作包的动作用到我的人物」「IK Rig / IK Retargeter 怎么建」「retarget 完手臂是歪的」「重定向动画放哪」「全身 IK / FullBodyIK 没复制过来」时使用。English trigger phrases — "retarget these animations onto this character", "set up an IK Rig and IK Retargeter", "retarget mixamo animations", "the retargeted arms are wrong", "the full body IK solver is missing".
 ---
 
 # 把外部动画重定向到角色骨架（Unreal）
@@ -56,9 +56,9 @@ UE 默认模板（人偶、mixamo）里固定是这几条，可以照着理解�
 - **Retarget Root（骨盆骨）**：整副骨架的位移基准。填错会让角色整体偏移或原地漂移。
 - **Retarget Pose（重定向姿势）**：目标骨架的静息姿势。源和目标一个是 T-pose 一个是 A-pose 时，
   必须对它做一次 auto-align，否则四肢会带一个每帧恒定的 30° 以上的偏差。
-- **IK Goals**（`LeftFootIK`、`LeftHandIK` 之类）：给 IK 求解用的目标点。**做纯 FK 重定向时不需要**，
-  链里不填 goal 也能正常搬旋转；只有当目标 rig 后续要用 IK 时才需要。默认 op 栈里的 `Run IK Rig`
-  会带着这些 goal，缺了不报错、也不影响 FK 链的结果。
+- **IK Goals**（`LeftFootIK`、`LeftHandIK` 之类）：手/脚这些 effector 的落点，属于 FullBodyIK solver，
+  不是链的必填项，但**目标 rig 没有 goal 就没有任何 IK**——Retargeter 的 `Run IK Rig` op 无从执行，
+  下游 AnimBP / ControlRig 也没有可引用的目标点。见下一节。
 
 Retargeter 的默认 op 栈（`add_default_ops()` 生成的 5 条）各自依赖什么：
 
@@ -66,12 +66,12 @@ Retargeter 的默认 op 栈（`add_default_ops()` 生成的 5 条）各自依赖
 |---|---|---|
 | Pelvis Motion | 用骨盆位移带动整体 | Retarget Root（骨盆骨） |
 | FK Chains | 按链逐骨搬旋转 | 每条链的起止骨 |
-| Run IK Rig | 跑目标 IK Rig 的 solver | 目标 rig 里配了 IK 才有效；纯 FK 时可忽略 |
+| Run IK Rig | 跑目标 IK Rig 的 solver | 目标 rig 要有 solver + goal，且栈里有一个 `Retarget IK Goals` 子 op 替它算 goal 位置；都齐了才会真的求解，缺了就静默跳过（结果与纯 FK 相同） |
 | Root Motion | 根运动 | 源/目标各自的 root 骨（一般用默认） |
 | Remap Curves | 曲线重映射 | 曲线名（可视性之类，可留空） |
 
-建链时先想清楚「这条链是 FK 搬旋转，还是要挂 IK goal」——大多数重定向只用 FK，链设好起止骨即可，
-不用碰 IK 参数。
+建链时先想清楚「这条链是 FK 搬旋转，还是要挂 IK goal」——纯搬旋转只需要链；要用 IK（脚部固定、
+手贴道具、AnimBP 里驱动）就必须有 goal 和 solver，也就是下一节说的全身 IK。
 
 ## 识别：agent 的活
 
@@ -102,6 +102,43 @@ Retargeter 的默认 op 栈（`add_default_ops()` 生成的 5 条）各自依赖
 
 左右两侧分别算，不要假设对称。
 
+## 目标 rig 的全身 IK（FullBodyIK）不能省
+
+UE 5.6 起，「IK Rig」是「重定向链 + Solver Stack」两半。一套只有链的 rig 能搬 FK，但没有 IK：
+链上没有 goal，`Run IK Rig` op 跑不起来，AnimBP / ControlRig 也拿不到手、脚的目标点。
+UE 自己用「Auto Create Retarget Chains + Auto Create IK」生成的 rig 一定带一个 FullBodyIK solver：
+
+| 组成 | 内容 | 脚本的做法（`fbik.mode: "copy"`） |
+|---|---|---|
+| 根骨 | 求解从哪根骨往下接管 | 默认取骨架根（retarget root 沿父级到顶） |
+| Effector / goal | 手、脚的目标点 | 照源 rig 的 goal 名建，骨位 = 目标同名链的末端骨 |
+| 关节设置 | 刚度 / 单轴限位 / preferred angle | 根 0.95、锁骨 0.95、脚 0.85；限位默认不写（`limits: "none"`） |
+
+三个踩过的点：
+
+- **`Run IK Rig` op 必须有一个 `Retarget IK Goals` 子 op 才会真的求解**：goal 位置是这个子 op 算出来的，
+  没有它 goal 容器是空的，结果和纯 FK 一模一样、还不报错。
+- **肘/膝的限位轴和符号都不能照抄源 rig**：Mannequin 的肘膝都绕 Z，MMD 的膝绕 X；从重定向姿势算出的
+  preferred angle 符号左右还会相反，写反了右臂直接从 5° 崩到 61°。默认不写限位；要给下游 IK 用时再开
+  `limits: "hinge"`，并且左右取同一个符号（脚本已这么做）。
+- **改配置重跑前不清旧设置等于没改**：solver 一建好就会给每根骨自动加一条默认设置，`add_bone_setting`
+  不会覆盖已有的，所以脚本每次先 `remove_bone_setting` 清一遍。
+
+实测（`琴`，两套源各一条动画；比较源与产物的肢体方向夹角）：
+
+| 配置 | 标准（人偶源） | mixamo 源 |
+|---|---|---|
+| 只有链、没有 solver（改造前） | 5.48° | 4.88° |
+| FB IK，IK op 关（与 UE 生成的重定向器一致） | 5.48° | 4.88° |
+| FB IK，IK op 开、限位 none（现在的默认） | 8.62° | 5.50° |
+| FB IK，IK op 开、限位 hinge 但右肘符号写反 | 61.67° | 5.62° |
+
+默认 `retargeter_op: "enabled"`（IK 参与烘焙）。开启后肢体方向会变一点，**每套都要跑
+`verify_retarget.py`**；超容差的套把 `fbik.retargeter_op` 改回 `disabled` 即可。
+
+细节（UE 自动 IK 的实测参数、接线顺序、为什么 `set_settings` 改不了 `ik_rig_asset`）见
+[references/fullbody-ik.md](references/fullbody-ik.md)。
+
 ## 脚本的活
 
 拿到「每个角色、每套源、每条链的起止骨」之后，剩下都是机械活：
@@ -111,7 +148,9 @@ Retargeter 的默认 op 栈（`add_default_ops()` 生成的 5 条）各自依赖
 | 读骨名与父级 | ControlRig 的 `hierarchy.get_bones()` + `get_first_parent()` | 拿到 `{骨名: 父级名}` |
 | 算链 | 纯 Python 离线跑（见 `scripts/plan_chains.py`） | 每条链起点是终点祖先 |
 | 建目标 rig | `create_asset` + `set_skeletal_mesh` + `set_retarget_root` + `add_retarget_chain` | `len(get_retarget_chains())` 等于预期 |
+| 补全身 IK | `add_new_goal` + `set_retarget_chain_goal` + `add_solver("/Script/IKRig.IKRigFullBodyIKSolver")` + `set_start_bone` + goal/关节设置 | solver 在、goal 都连进 solver、关节设置有内容 |
 | 建 retargeter | `set_ik_rig(SOURCE/TARGET)` + 清空 op + `add_default_ops` | op 列表 5 条 |
+| 接 IK op | 补 `Retarget IK Goals` 子 op，`Run IK Rig` 的链表自动生成 | 链数与带 goal 的链一致 |
 | 映射 | `auto_map_chains(CLEAR)` 再 `EXACT` | 每条链 `get_source_chain` 都拿到同名 |
 | 对齐 | `auto_align_all_bones(TARGET, CHAIN_TO_CHAIN)` | 静息姿势的固定偏差消失 |
 | 批量重定向 | `IKRetargetBatchOperation.run_batch_retarget` | 产物挂目标 Skeleton、长度一致 |
@@ -126,8 +165,8 @@ Retargeter 的默认 op 栈（`add_default_ops()` 生成的 5 条）各自依赖
 1. dump_bone_hierarchy.py   导骨名+父级（UE 内）
 2. plan_chains.py           算链（UE 外，纯 Python）
 3. 组 config.json           把第 2 步结果和动画源填进去
-4. create_retarget_assets.py 建资产（UE 内）
-5. verify_retarget.py       数值验收（UE 内）
+4. create_retarget_assets.py 建资产（UE 内；链 + FullBodyIK + retargeter 接线）
+5. verify_retarget.py       数值验收（UE 内；含 IK 资产结构检查）
 ```
 
 第 0 步的判据是「动画挂在哪些 Skeleton 上」，不是目录个数：
@@ -149,11 +188,31 @@ for asset_path in unreal.EditorAssetLibrary.list_assets(folder, recursive=True, 
 批量时（多个角色）**按 5–6 个角色一个进程**跑：某个角色的链在网格里不存在时，UE 会在重定向内部断言崩溃，
 一个进程全崩、连结果都写不出来。
 
+### 几十个角色的批量驱动
+
+不要手写几十份 config.json，写一个驱动脚本 `import` 这两个脚本就行：
+
+```python
+import os
+os.environ["RETARGET_IMPORT_ONLY"] = "1"   # 只取函数，不执行它们的 main
+# 再用 importlib 从 skills/.../scripts 下加载 create_retarget_assets / verify_retarget
+create_assets.build_set(config, character, mesh, source_config)    # 建一套（链 + FullBodyIK + 接线）
+verify_assets.check_fbik(rig_controller, retargeter)               # 结构检查
+```
+
+三条经验：
+
+- **每做完一个角色就把结果落盘**（`Saved/batch_<块号>.json`），崩了只丢当前角色，不用整批重来。
+- **每套都要量一次角度，IK 开与关各量一次**：IK 并不总是更好。实测 35 个角色 70 套里，IK 让大多数套更接近源
+  （个别套 41.7°→10.2°），也有几套是 FK 更好。超容差时关掉 `Run IK Rig` op 再量一遍，**留更好的那份**，
+  不要无脑关掉，也不要把明显更差的结果强行开着。
+- 有旧 rig 的角色可以直接从 `IKRigController.get_skeletal_mesh()` 取回身体网格，比按目录猜网格稳。
+
 ## 一套资产长什么样
 
 ```
-<角色目录>/IK_<角色>_<源简称>   目标 IK Rig（骨盆 + 每条链的起止骨 + 重定向姿势）
-<角色目录>/RTG_<角色>_<源简称>  IK Retargeter（源 rig、目标 rig、op 栈）
+<角色目录>/IK_<角色>_<源简称>   目标 IK Rig（骨盆 + 每条链的起止骨 + 重定向姿势 + FullBodyIK solver/目标点/关节设置）
+<角色目录>/RTG_<角色>_<源简称>  IK Retargeter（源 rig、目标 rig、op 栈，含 Retarget IK Goals 子 op）
 ```
 
 命名里的「源简称」建议用动画包的短名（`标准`、`mixamo`、`demo`），不要用骨架名——用户认的是动画包。
@@ -170,6 +229,7 @@ for asset_path in unreal.EditorAssetLibrary.list_assets(folder, recursive=True, 
 | 长度 | `sequence_length` 与源一致（差 <0.01 s） |
 | 肢体方向 | 源与产物在同一帧、同一肢体段的世界方向夹角 ≤10°（链长不同会带几度；>15° 说明链边界选错了） |
 | 链映射 | 无 `None` |
+| 全身 IK 结构 | solver 在、每个 goal 都连进 solver、每根骨有设置、Retargeter 里有 `Retarget IK Goals` 子 op 且 `Run IK Rig` 有链 |
 
 取姿势要注意参数（少给一个就报 `required argument 'evaluation_options'`）：
 
@@ -237,6 +297,33 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 14. **左右父级可能挂错**：按名字取锁骨可能得到一条跨半身的链；臂链起点要从手骨沿父级往上走。
 15. **批量时按块跑**：一个角色坏链会让 UE 断言崩溃、整个进程连结果都写不出来。5–6 个角色一个进程，
     崩了只损失一块。
+16. **5.6+ 的 solver 是 UStruct，不是 UObject**：`IKRigDefinition.solvers` 属性已标 deprecated，
+    读它拿不到 solver；要用 `get_num_solvers()` / `get_solver_controller(i)`，加 solver 用
+    `add_solver("/Script/IKRig.IKRigFullBodyIKSolver")`（收的是 UStruct 完整路径）。老写法
+    `IKRigSolver` 类在 5.6 起不再生效。
+17. **`Run IK Rig` op 的 `ik_rig_asset` 改不动**：`set_settings()` 走 `CopySettingsAtRuntime()`，
+    这个字段被明确忽略。要么先 `set_ik_rig(TARGET, rig)` 再建 op，要么对已有 op 调
+    `assign_ik_rig_to_all_ops(TARGET, rig)`。写入被丢掉不会报错。
+18. **只给目标 rig 加 solver、goal，还不够**：`Run IK Rig` op 读的是 `Retarget IK Goals` 子 op 生成的
+    goal；没有这个子 op 时 goal 容器是空的，op 直接返回，产物与纯 FK 逐帧相同，`ensure` 在 commandlet
+    里也不打印。判断「IK 到底跑没跑」只能靠 `get_op_controller` 读回 op 的链，或对比开启前后的数值。
+19. **`add_retarget_op()` 会把新 op 插到父 op 前面**：插完 `Run IK Rig` 的 index 会变，必须按名字或
+    控制器类型重新找，不能沿用旧序号。
+20. **肘/膝的限位轴不能照抄源 rig，符号也不能直接信**：不同骨架的弯曲轴不一样（Mannequin 的肘膝都绕 Z，
+    MMD 的膝绕 X）；从重定向姿势算出来的 preferred angle 符号左右常常相反，而同一副骨架的关节朝向通常同向。
+    写反的代价是右臂 5°→61°。默认 `limits: "none"`，开 `hinge` 时左右必须取同一个符号。
+21. **改了 `fbik` 配置重跑不一定生效**：solver 一建好就给每根骨自动加了默认设置，`add_bone_setting`
+    对已有设置不覆盖也不清除，旧限位会留在资产里。脚本现在每次先 `remove_bone_setting` 清一遍
+    （报告里的 `bone_settings_cleared` 就是这个数），自己写脚本时别忘了这一步。
+22. **IK 参与烘焙时每套都要验收**：同一批资产，`limits: "none"` 时 8.62°/5.50°（合格），
+    右肘符号写反时 61.67°（废）。`fbik.retargeter_op` 默认 `enabled`，出问题就改回 `disabled`。
+23. **`get_bone_parent` 对不存在的骨返回的是 `Name("None")`，它是 truthy**：拿它判断「这根骨在这个网格里」
+    会选错网格——实测因此把只有 1 根骨的按钮网格当成身体网格，重定向时在 IK Retargeter 里断言崩溃
+    （`BoneNames.IsValidIndex(StartBoneIndex+1)`）。判网格要先取
+    `skeleton.get_reference_pose().get_bone_names()` 再比骨名；已有 rig 的角色直接从
+    `IKRigController.get_skeletal_mesh()` 取网格更稳。
+24. **批量跑时崩溃会吞掉整块的结果**：一个角色的坏链能让 UE 断言崩溃、进程直接退出，脚本里已经做过的角色
+    也写不出来（除非每个角色做完就落盘）。所以按 5~6 个一组跑，并每个角色写一次结果。
 
 ## 脚本
 
@@ -244,11 +331,13 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 |---|---|
 | `scripts/dump_bone_hierarchy.py` | UE 内跑：把一个角色所有骨名与父级导成 JSON（识别链的输入） |
 | `scripts/plan_chains.py` | UE 外跑：按父级关系算出每条链的起止骨（`plan.json` + 核对表） |
-| `scripts/create_retarget_assets.py` | UE 内跑：读配置，按每套源建目标 IK Rig + Retargeter，映射并对齐 |
-| `scripts/verify_retarget.py` | UE 内跑：每套端到端重定向一条动画，比肢体方向夹角 |
+| `scripts/create_retarget_assets.py` | UE 内跑：读配置，按每套源建目标 IK Rig + Retargeter，补 FullBodyIK、接 IK op、映射并对齐 |
+| `scripts/verify_retarget.py` | UE 内跑：每套端到端重定向一条动画，比肢体方向夹角，并检查 IK 资产结构 |
 | `scripts/ue_job.ps1` | 把脚本投给常驻无头编辑器并取回结果（本机 / SSH 通用） |
 
 配置格式见 `scripts/config.example.json`；路径、角色、源都写在配置里，脚本本身不含任何工程专属路径。
+`fbik` 块控制全身 IK 怎么补、要不要让 IK 参与烘焙，字段说明见配置里的注释与
+[references/fullbody-ik.md](references/fullbody-ik.md)。
 
 ## 示例
 

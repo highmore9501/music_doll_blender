@@ -1,11 +1,19 @@
 {
-  "_comment": "复制成 config.json 再改。字段说明见 SKILL.md 第 4、5 节：sets 有几套由动画源骨架的个数决定。",
+  "_comment": "复制成 config.json 再改。字段说明见 SKILL.md；fbik 一段的机制与实测见 references/fullbody-ik.md。sets 有几套由动画源骨架的个数决定。",
   "character": {
     "package": "/Game/MyCharacters/ExampleCharacter",
     "mesh": "/Game/MyCharacters/ExampleCharacter/ExampleCharacter_Body",
     "control_rig": "/Game/MyCharacters/ExampleCharacter/ExampleCharacter_CtrlRig_Asset",
     "retarget_root": "Hips",
     "output_folder": "/Game/MyCharacters/ExampleCharacter/动作"
+  },
+  "fbik": {
+    "_comment": "mode: copy（照源 rig 补 FullBodyIK，源没有 solver 就用模板值）| auto（引擎 apply_auto_fbik，只认已知模板）| off。solver_root: skeleton（骨架根）| pelvis | 具体骨名。limits: none（只加刚度，重定向时最稳）| hinge（锁两轴 + preferred angle，给下游 IK 用）| copy_source（照抄源 rig，轴可能不对）。root_behavior: pre-pull | pin | free。retargeter_op: enabled（IK 参与烘焙，必须逐套验收）| disabled（与 UE 生成的重定向器一致）| untouched。",
+    "mode": "copy",
+    "solver_root": "skeleton",
+    "limits": "none",
+    "root_behavior": "pre-pull",
+    "retargeter_op": "enabled"
   },
   "verification": {
     "frames": [0, 15],
