@@ -19,7 +19,7 @@ controller_root 作为固定乐器根（小提琴固定不动，无 controller_r
 - pole（空环）→ 对应 ext 下，沿局部 Z 偏移 1.0；
 - 脚部 IK（F_L/F_R）与 pole（FP_L/FP_R）→ 与 controller_root 同级
   （有后缀时挂演奏者根、无后缀时保持世界对象；**不挂 controller_root**；
-  仅创建，不参与任何数据传递与计算）；
+  只在摆姿势时用，不参与 Rust 端计算，但位置/朝向随演奏者数据导出导入）；
 - 物理位置标记不挂根（世界对象，Rust 按世界坐标消费）。
 """
 
@@ -75,7 +75,7 @@ class StringFlowConfig:
             "left_thumb_controller": "T_L",
         }
 
-        # ── 脚部 IK / pole 控件（仅创建，不参与任何数据传递与计算） ──
+        # ── 脚部 IK / pole 控件（只在摆姿势时用，不参与 Rust 端计算） ──
         self.foot_controllers = {
             "left_foot_controller": "F_L",
             "right_foot_controller": "F_R",
@@ -235,9 +235,9 @@ class StringFlowConfig:
             self.create_or_update_object(
                 self.obj_name(finger_name), ObjectType.CUBE, collection)
 
-        # 脚部 IK 控件（cube）与 pole 控件（空环）——仅创建，不参与数据传递与计算；
-        # 层级与 controller_root 同级（不挂 controller_root；有后缀时由
-        # _organize_performer_root 挂到演奏者根下）
+        # 脚部 IK 控件（cube）与 pole 控件（空环）——只在摆姿势时用，不参与 Rust 端计算，
+        # 但位置/朝向随演奏者数据导出导入；层级与 controller_root 同级（不挂 controller_root；
+        # 有后缀时由 _organize_performer_root 挂到演奏者根下）
         foot_col = self.get_or_create_collection(
             "Foot_Controllers", controllers_collection)
         for controller_name in self.foot_controllers.values():

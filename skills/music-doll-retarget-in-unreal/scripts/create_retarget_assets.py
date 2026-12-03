@@ -47,9 +47,12 @@ HINGE_CHAIN_WORDS = ("Arm", "Leg")
 DEFAULT_FBIK = {
     "mode": "copy",                # copy | auto（调引擎 apply_auto_fbik）| off
     "solver_root": "skeleton",     # skeleton（retarget root 之上的骨架根）| pelvis | 具体骨名
-    "limits": "none",              # none（只加刚度，重定向时最稳）| hinge（锁两轴 + preferred angle，给下游 IK 用）| copy_source
-    "root_behavior": "pre-pull",   # pre-pull | pin | free
-    "retargeter_op": "enabled",    # enabled（IK 参与烘焙）| disabled（与 UE 生成的重定向器一致）| untouched
+    "limits": "copy",              # copy（照源 rig 的关节设置，轴按目标骨架重算）| hinge（只补肘/膝限位）| none（只加刚度）
+    "root_behavior": "free",       # free（根骨不跟着跑）| pre-pull | pin
+    "pull_alpha": 0.0,             # 求解器向 goal 拉整条链的力度；0 = 只拉链末端，不拽躯干
+    "goals": "all",                # all（手+脚都建 goal）| legs（只建脚的）| arms | none
+    "hinge_sign": "unified",       # unified（左右统一取左，跟源骨架同向）| side（每侧按自己几何算）| flip（整体取反）
+    "retargeter_op": "disabled",   # disabled（与 UE 生成的重定向器一致，烘焙走纯 FK）| enabled（IK 参与烘焙，必须逐套验收）| untouched
 }
 
 
@@ -199,14 +202,28 @@ def read_source_fbik(source_rig):
             row[field] = get_field(bone_settings, field)
         bones.append(row)
     # 记录每根骨落在哪条链、链内第几根，供映射用
+    chains = {}
     for chain in controller.get_retarget_chains():
         chain_name = str(chain.get_editor_property("chain_name"))
-        for depth, bone_name in enumerate(chain_bone_list(controller, mesh, chain_name)):
+        chains[chain_name] = chain_bone_list(controller, mesh, chain_name)
+        for depth, bone_name in enumerate(chains[chain_name]):
             for row in bones:
                 if row["bone"] == bone_name and row["chain"] is None:
                     row["chain"] = chain_name
                     row["depth"] = depth
-    return {"found": True, "mesh": mesh, "solver": solver, "goals": goals, "bones": bones}
+    return {"found": True, "mesh": mesh, "solver": solver, "goals": goals, "bones": bones, "chains": chains}
+
+
+def locked_axes(row):
+    return [axis for axis in ("x", "y", "z") if "FREE" not in str(row.get(axis))]
+
+
+def preferred_magnitude(row):
+    values = row.get("preferred_angles")
+    if values is None:
+        return 0.0
+    numbers = [values.x, values.y, values.z] if hasattr(values, "x") else list(values)
+    return max(abs(float(number)) for number in numbers)
 
 
 def has_meaningful_bone_settings(row):
@@ -220,8 +237,8 @@ def has_meaningful_bone_settings(row):
 
 # ---------------------------------------------------------------- 建目标 rig 的 FullBodyIK
 
-def find_hinge(rig_controller, mesh, chain_name):
-    """按目标 rig 自己的 retarget pose 求肘/膝的弯曲轴。
+def find_hinge(rig_controller, mesh, chain_name, joint_index=1):
+    """按目标 rig 自己的 retarget pose 求某个关节（默认链上第 2 根骨）的弯曲轴。
 
     只照抄源 rig 的轴不行：Mannequin 的肘膝都绕 Z 弯，MMD 的膝绕 X 弯，锁错轴等于把关节焊死。
     算法：上段方向 × 下段方向 = 弯曲轴（世界空间），再转到该骨的局部空间取主轴。
@@ -230,11 +247,11 @@ def find_hinge(rig_controller, mesh, chain_name):
     （左右两侧常常相反，而同一副骨架的关节朝向通常同向）。符号由 unify_hinge_signs 统一。
     """
     bones = chain_bone_list(rig_controller, mesh, chain_name)
-    if len(bones) < 3:
-        return {"chain": chain_name, "error": "链上不足 3 根骨，没有可用的铰链"}
-    first = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[0])).translation
-    middle = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[1])).translation
-    last = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[2])).translation
+    if len(bones) < 3 or joint_index < 1 or joint_index + 1 >= len(bones):
+        return {"chain": chain_name, "joint": joint_index, "error": "这个位置没有可用的铰链"}
+    first = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[joint_index - 1])).translation
+    middle = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[joint_index])).translation
+    last = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[joint_index + 1])).translation
     upper = unreal.Vector(middle.x - first.x, middle.y - first.y, middle.z - first.z)
     lower = unreal.Vector(last.x - middle.x, last.y - middle.y, last.z - middle.z)
     axis = unreal.Vector(upper.y * lower.z - upper.z * lower.y,
@@ -242,25 +259,33 @@ def find_hinge(rig_controller, mesh, chain_name):
                          upper.x * lower.y - upper.y * lower.x)
     length = math.sqrt(axis.x ** 2 + axis.y ** 2 + axis.z ** 2)
     if length < 1e-4:
-        return {"chain": chain_name, "hinge_bone": bones[1],
+        return {"chain": chain_name, "joint": joint_index, "hinge_bone": bones[joint_index],
                 "error": "重定向姿势里这条链是直的，求不出弯曲轴"}
     axis = unreal.Vector(axis.x / length, axis.y / length, axis.z / length)
-    rotation = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[1])).rotation
+    rotation = rig_controller.get_ref_pose_transform_of_bone(unreal.Name(bones[joint_index])).rotation
     local = rotation.unrotate_vector(axis)
     components = {"x": local.x, "y": local.y, "z": local.z}
     hinge_axis = max(components, key=lambda key: abs(components[key]))
-    return {"chain": chain_name, "hinge_bone": bones[1],
+    return {"chain": chain_name, "joint": joint_index, "hinge_bone": bones[joint_index],
             "axis_local": {key: round(value, 3) for key, value in components.items()},
             "hinge_axis": hinge_axis, "sign": 1 if components[hinge_axis] >= 0 else -1}
 
 
-def preferred_angle_vector(axis, sign):
-    degrees = PREFERRED_ANGLE_DEGREES * sign
+def preferred_angle_vector(axis, sign, magnitude=PREFERRED_ANGLE_DEGREES):
+    degrees = float(magnitude) * sign
     if axis == "x":
         return unreal.Vector(degrees, 0.0, 0.0)
     if axis == "y":
         return unreal.Vector(0.0, degrees, 0.0)
     return unreal.Vector(0.0, 0.0, degrees)
+
+
+def hinge_type_of(chain_name):
+    if "Arm" in chain_name:
+        return "Arm"
+    if "Leg" in chain_name:
+        return "Leg"
+    return None
 
 
 def unify_hinge_signs(hinge_rows, info):
@@ -275,15 +300,16 @@ def unify_hinge_signs(hinge_rows, info):
     for hinge in hinge_rows:
         if hinge.get("error") or not hinge.get("hinge_bone"):
             continue
-        chain_name = hinge["chain"]
-        hinge_type = "Arm" if "Arm" in chain_name else "Leg"
-        groups.setdefault(hinge_type, []).append(hinge)
-    for hinge_type, rows in groups.items():
+        hinge_kind = hinge_type_of(hinge["chain"])
+        if hinge_kind is None:
+            continue
+        groups.setdefault(hinge_kind, []).append(hinge)
+    for hinge_kind, rows in groups.items():
         reference = next((row for row in rows if "Left" in row["chain"]), rows[0])
         sign = reference["sign"]
         for row in rows:
             row["sign"] = sign
-        info.setdefault("hinge_sign_source", {})[hinge_type] = reference["chain"]
+        info.setdefault("hinge_sign_source", {})[hinge_kind] = reference["chain"]
 
 
 def clear_bone_settings(rig_controller, solver_controller, solver_index, mesh):
@@ -310,6 +336,85 @@ def apply_bone_settings(rig_controller, solver_controller, solver_index, bone_na
     return True
 
 
+def map_chain_depth(source_depth, source_length, target_length):
+    """把源链上的第几根骨映射到目标链上的第几根骨（按链内相对位置，不按绝对序号）。
+
+    两条链骨数不同时（源 4 根、目标 3 根），肘/膝这种「关节」仍然落在目标链的同一个相对位置。
+    源链只有 1 根骨（锁骨常见）时，映射到目标链的最后一根——那才是承重的那根。
+    """
+    if target_length <= 0:
+        return None
+    if source_length <= 1:
+        return target_length - 1
+    fraction = float(source_depth) / float(source_length - 1)
+    return max(0, min(target_length - 1, int(round(fraction * (target_length - 1)))))
+
+
+def is_hinge_joint(row, target_length, depth_index):
+    """这个位置该不该写单轴限位。
+
+    只有链「中间」的关节才是铰链（肘、膝）：第 0 根是肩/髋，末端是手/脚，它们都要能自由转。
+    源 rig 用两种方式表达「这是铰链」：锁两轴留一轴（mixamo 源），或者只给一个 90° 的
+    preferred angle（人偶源）。两种都算，轴一律按目标骨架自己算。
+    """
+    if depth_index is None or depth_index < 1 or depth_index > target_length - 2:
+        return False
+    if len(locked_axes(row)) == 2:
+        return True
+    return preferred_magnitude(row) > 0.0
+
+
+def copy_source_chain_settings(rig_controller, mesh, info, source, target_chains, applied, hinge_rows):
+    """把源 rig 每条链上的关节设置搬到目标链的同位置骨上。
+
+    搬的三样东西：
+    - 刚度（rotation / position stiffness）——照数值搬；
+    - 单轴限位（两个轴锁死、一个轴自由）——**轴不照搬**：源骨架的肘膝绕哪个轴弯，跟目标骨架无关，
+      按目标 rig 自己的 retarget pose 重新算（find_hinge），否则等于把关节焊死；
+    - preferred angle 的**角度大小**照搬（一般 90°），符号左右统一（见 unify_hinge_signs）。
+    """
+    source_rows_by_chain = {}
+    for row in source["bones"]:
+        if row["chain"] is None or row["depth"] is None:
+            continue
+        if not has_meaningful_bone_settings(row):
+            continue
+        source_rows_by_chain.setdefault(row["chain"], []).append(row)
+
+    copied = []
+    for chain_name, rows in source_rows_by_chain.items():
+        if chain_name not in target_chains:
+            info.setdefault("skipped_bones", []).append(
+                {"chain": chain_name, "reason": "目标 rig 没有这条链"})
+            continue
+        target_bones = chain_bone_list(rig_controller, mesh, chain_name)
+        source_bones = (source.get("chains") or {}).get(chain_name) or []
+        if not target_bones:
+            continue
+        for row in rows:
+            depth_index = map_chain_depth(row["depth"], len(source_bones), len(target_bones))
+            if depth_index is None:
+                continue
+            target_bone = target_bones[depth_index]
+            values = {}
+            if row.get("rotation_stiffness"):
+                values["rotation_stiffness"] = row["rotation_stiffness"]
+            if row.get("position_stiffness"):
+                values["position_stiffness"] = row["position_stiffness"]
+            applied.setdefault(target_bone, {}).update(values)
+
+            if is_hinge_joint(row, len(target_bones), depth_index):
+                hinge = find_hinge(rig_controller, mesh, chain_name, depth_index)
+                hinge["source_bone"] = row["bone"]
+                hinge["magnitude"] = preferred_magnitude(row) or PREFERRED_ANGLE_DEGREES
+                hinge_rows.append(hinge)
+                info.setdefault("hinges", []).append(hinge)
+            copied.append({"source_bone": row["bone"], "target_bone": target_bone,
+                           "depth": [row["depth"], depth_index], "locked": locked_axes(row)})
+    info["copied_bone_settings"] = copied
+    return copied
+
+
 def build_fbik(rig_controller, mesh, character, source_rig, options):
     """给目标 IK Rig 补 FullBodyIK：goal + solver + 每根骨的设置。返回报告。"""
     source = read_source_fbik(source_rig)
@@ -326,16 +431,25 @@ def build_fbik(rig_controller, mesh, character, source_rig, options):
     # ---- goals：源 rig 有就沿用名字，没有就按臂/腿链的末端骨自己造
     existing_goals = {str(goal.get_editor_property("goal_name")) for goal in rig_controller.get_all_goals()}
     target_chains = [str(chain.get_editor_property("chain_name")) for chain in rig_controller.get_retarget_chains()]
+    goal_mode = options.get("goals", "all")
+    goal_words = {"all": ("Arm", "Leg"), "legs": ("Leg",), "arms": ("Arm",), "none": ()}[goal_mode]
     if source["found"] and source["goals"]:
         goal_specs = [{"goal": goal["goal"], "chain": goal["chain"], "settings": goal["settings"]}
                       for goal in source["goals"]]
     else:
         goal_specs = []
         for chain_name in target_chains:
-            if not any(word in chain_name for word in HINGE_CHAIN_WORDS):
+            if not any(word in chain_name for word in goal_words):
                 continue
             end_bone = str(rig_controller.get_retarget_chain_end_bone(unreal.Name(chain_name)))
             goal_specs.append({"goal": end_bone + "_Goal", "chain": chain_name, "settings": {}})
+    if goal_words != ("Arm", "Leg"):
+        filtered = []
+        for spec in goal_specs:
+            chain_name = spec.get("chain") or ""
+            if any(word in chain_name for word in goal_words) or not goal_words:
+                filtered.append(spec)
+        goal_specs = filtered
 
     goal_rows = []
     for spec in goal_specs:
@@ -380,6 +494,9 @@ def build_fbik(rig_controller, mesh, character, source_rig, options):
             value = source["solver"]["settings"].get(field)
             if value is not None:
                 set_field(settings, field, value)
+    # 拉链力度单独可配：源 rig 的 pull 是按它自己骨架调的，换到目标骨架常常把躯干一起拽歪
+    if options.get("pull_alpha") is not None:
+        set_field(settings, "global_pull_chain_alpha", float(options["pull_alpha"]))
     set_field(settings, "root_behavior", {
         "pre-pull": unreal.PBIKRootBehavior.PRE_PULL,
         "pin": unreal.PBIKRootBehavior.PIN_TO_INPUT,
@@ -405,45 +522,47 @@ def build_fbik(rig_controller, mesh, character, source_rig, options):
     info["bone_settings_cleared"] = clear_bone_settings(rig_controller, solver_controller, solver_index, mesh)
 
     applied = {}
-    if options["limits"] == "copy_source" and source["found"]:
-        for row in source["bones"]:
-            if not row["chain"] or row["depth"] is None or not has_meaningful_bone_settings(row):
-                continue
-            if row["chain"] not in target_chains:
-                info.setdefault("skipped_bones", []).append(
-                    {"bone": row["bone"], "reason": "目标 rig 没有链 %s" % row["chain"]})
-                continue
-            target_bones = chain_bone_list(rig_controller, mesh, row["chain"])
-            if not target_bones:
-                continue
-            depth = min(row["depth"], len(target_bones) - 1)
-            values = {field: row[field] for field in FB_BONE_FIELDS if field in row}
-            applied[target_bones[depth]] = values
-    else:
-        applied[root_bone] = {"rotation_stiffness": STIFFNESS_ROOT}
-        hinge_rows = []
+    hinge_rows = []
+
+    # ---- 1) 照抄源 rig 每条链上的关节设置（按「链内相对位置」对齐，不按骨名）
+    if options["limits"] == "copy" and source["found"]:
+        copy_source_chain_settings(rig_controller, mesh, info, source, target_chains, applied, hinge_rows)
+
+    # ---- 2) 兜底刚度：源 rig 没覆盖到的位置也要有（根、锁骨末端、脚掌末端）
+    applied.setdefault(root_bone, {})["rotation_stiffness"] = STIFFNESS_ROOT
+    for chain_name in target_chains:
+        end_bone = str(rig_controller.get_retarget_chain_end_bone(unreal.Name(chain_name)))
+        if "Clavicle" in chain_name:
+            applied.setdefault(end_bone, {}).setdefault("rotation_stiffness", STIFFNESS_CLAVICLE)
+        elif "Leg" in chain_name:
+            applied.setdefault(end_bone, {}).setdefault("rotation_stiffness", STIFFNESS_FOOT)
+
+    # ---- 3) limits: "hinge" 时源 rig 没给限位的关节也补上（按目标骨架自己的弯曲轴）
+    if options["limits"] == "hinge":
         for chain_name in target_chains:
-            end_bone = str(rig_controller.get_retarget_chain_end_bone(unreal.Name(chain_name)))
-            if "Clavicle" in chain_name:
-                applied.setdefault(end_bone, {})["rotation_stiffness"] = STIFFNESS_CLAVICLE
-                continue
-            if "Leg" in chain_name:
-                applied.setdefault(end_bone, {})["rotation_stiffness"] = STIFFNESS_FOOT
-            if options["limits"] != "hinge" or not any(word in chain_name for word in HINGE_CHAIN_WORDS):
+            if not any(word in chain_name for word in HINGE_CHAIN_WORDS):
                 continue
             hinge = find_hinge(rig_controller, mesh, chain_name)
+            if any(row.get("hinge_bone") == hinge.get("hinge_bone") for row in hinge_rows):
+                continue
             hinge_rows.append(hinge)
             info.setdefault("hinges", []).append(hinge)
+
+    if options.get("hinge_sign", "side") == "unified":
         unify_hinge_signs(hinge_rows, info)
+    elif options.get("hinge_sign") == "flip":
         for hinge in hinge_rows:
-            if not hinge.get("hinge_bone") or hinge.get("error"):
-                continue
-            values = {"use_preferred_angles": True}
-            for axis in ("x", "y", "z"):
-                values[axis] = (unreal.PBIKLimitType.FREE if axis == hinge["hinge_axis"]
-                                else unreal.PBIKLimitType.LOCKED)
-            values["preferred_angles"] = preferred_angle_vector(hinge["hinge_axis"], hinge["sign"])
-            applied.setdefault(hinge["hinge_bone"], {}).update(values)
+            if hinge.get("hinge_bone") and not hinge.get("error"):
+                hinge["sign"] = -hinge["sign"]
+    for hinge in hinge_rows:
+        if not hinge.get("hinge_bone") or hinge.get("error"):
+            continue
+        values = {axis: (unreal.PBIKLimitType.FREE if axis == hinge["hinge_axis"]
+                         else unreal.PBIKLimitType.LOCKED) for axis in ("x", "y", "z")}
+        values["use_preferred_angles"] = True
+        values["preferred_angles"] = preferred_angle_vector(
+            hinge["hinge_axis"], hinge["sign"], hinge.get("magnitude") or PREFERRED_ANGLE_DEGREES)
+        applied.setdefault(hinge["hinge_bone"], {}).update(values)
 
     failed = []
     for bone_name, values in applied.items():
@@ -545,6 +664,8 @@ def build_set(config, character, mesh, source_config):
     while rtg_controller.get_num_retarget_ops() > 0:
         rtg_controller.remove_retarget_op(0)
     rtg_controller.add_default_ops()
+    # 生成的 Root Motion op 里 Target Root 保持 None：这套资产不搬根运动，
+    # 填了目标根骨会把位移传给没参与重定向的子骨（裙摆/飘带/配件骨）。见 SKILL.md 同名小节。
     if info["fbik"]["mode"] != "off":
         info["fbik"] = wire_ik_ops(rtg_controller, fbik_options, info["fbik"])
     rtg_controller.auto_map_chains(unreal.AutoMapChainType.CLEAR, True)
@@ -558,9 +679,12 @@ def build_set(config, character, mesh, source_config):
     info["op_names"] = [str(rtg_controller.get_op_name(index))
                         for index in range(rtg_controller.get_num_retarget_ops())]
     try:
-        rtg_controller.auto_align_all_bones(unreal.RetargetSourceOrTarget.TARGET,
-                                            unreal.RetargetAutoAlignMethod.CHAIN_TO_CHAIN)
-        info["aligned"] = True
+        if str(options.get("align", "auto")) == "skip":
+            info["aligned"] = "skipped"
+        else:
+            rtg_controller.auto_align_all_bones(unreal.RetargetSourceOrTarget.TARGET,
+                                                unreal.RetargetAutoAlignMethod.CHAIN_TO_CHAIN)
+            info["aligned"] = True
     except Exception as exc:  # noqa: BLE001
         info["aligned"] = "error: %s" % exc
     unreal.EditorAssetLibrary.save_asset(rtg_path)

@@ -192,6 +192,8 @@ unreal.StringFlowAnimationProcessor.generate_all_animation(sf)
 
 `MusicDollAssemblyTools.import_performer_data()` 只接了鼓手，对 StringFlow 会返回
 「只有鼓手接了这个入口」；**直接用 Actor 上的 `import_recorder_info()`**。
+这也是 MCP 侧的一个缺口：`import_recorder_info` 不是 `AICallable`，纯 MCP 的 agent 调不到它，
+提琴的位姿导入必须走 Python（生成动画本身有 `GenerateStringFlowAnimation`，不受影响）。
 
 实测（60 fps，渔舟唱晚）：
 

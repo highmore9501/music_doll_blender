@@ -283,6 +283,30 @@ def export_recorder_info(file_path: str, config, skeleton,
                 f"  • pole 控件 {config.obj_name(pole_short)} 不存在，跳过（请先 Setup 创建）")
     result['pole_controller'] = pole_controllers
 
+    # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置），只用于摆姿势
+    foot_controllers = {}
+    foot_shorts = (list(config.foot_controllers.values())
+                   + list(config.foot_pole_controllers.values()))
+    foot_pole_shorts = set(config.foot_pole_controllers.values())
+    foot_found = 0
+    for foot_short in foot_shorts:
+        full = config.obj_name(foot_short)
+        obj = bpy.data.objects.get(full)
+        if obj is None:
+            print(f"  • 脚部控件 {full} 不存在，跳过（请先 Setup 创建）")
+            continue
+        entry = {
+            "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
+        }
+        # 脚 pole 只取位置；脚 IK 控件还要带旋转（决定脚的朝向）
+        if foot_short not in foot_pole_shorts:
+            entry["rotation_quaternion"] = _rot(
+                [obj.rotation_quaternion.w, obj.rotation_quaternion.x,
+                 obj.rotation_quaternion.y, obj.rotation_quaternion.z])
+        foot_controllers[foot_short] = entry
+        foot_found += 1
+    result['foot_controller'] = foot_controllers
+
     # 写入文件
     io_utils.save_json(file_path, dict(result))
 
@@ -402,6 +426,21 @@ def import_recorder_info(file_path: str, config, skeleton) -> bool:
             loc = pole_info.get("location")
             if loc:
                 obj.location = (loc[0], loc[1], loc[2])
+
+        # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置）
+        for foot_short, foot_info in data.get("foot_controller", {}).items():
+            full = config.obj_name(foot_short)
+            obj = bpy.data.objects.get(full)
+            if obj is None:
+                print(f"  ✗ 跳过 {foot_short} (脚部控件不存在)")
+                continue
+            loc = foot_info.get("location")
+            if loc:
+                obj.location = (loc[0], loc[1], loc[2])
+            quat = foot_info.get("rotation_quaternion")
+            if quat and len(quat) == 4:
+                obj.rotation_mode = "QUATERNION"
+                obj.rotation_quaternion = (quat[0], quat[1], quat[2], quat[3])
 
         _sio.set_state_data(skeleton, STATE_KEY, state)
 

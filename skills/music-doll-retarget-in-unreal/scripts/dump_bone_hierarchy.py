@@ -1,10 +1,14 @@
-"""导出一个角色所有骨的骨名与父级（识别链的输入）。
+"""导出一个角色所有骨的骨名与父级（识别链的输入），外加每根骨的蒙皮权重总量。
 
 在 UE 里跑（投递器 / -run=pythonscript 都行），结果写到 Saved/bone_hierarchy.json，
 脚本末尾的 result 里也会带上摘要。
 
 骨名只能通过 ControlRig 读：Skeleton.bone_tree 里 BoneNode 的 name 在 Python 里是 protected。
 所以这里会去每个角色的目录里找一个 ControlRig（骨最多的那个），再顺着 hierarchy 读父级。
+
+权重从 GeometryScript 读（SkeletalMesh → DynamicMesh → 每顶点骨骼权重）：Python 没有直接读
+SkeletalMesh 权重的接口，这条是唯一能拿到真实蒙皮数据通路。plan_chains.py 靠它区分
+「同名但没权重」的并行链（MMD 的 足/ひざ/足首 与 足D/ひざD/足首D）。
 
 用法：改下面的 CHARACTERS，或者把它当成「按目录扫描」的工具直接用。
 """
@@ -24,6 +28,7 @@ if os.environ.get("RETARGET_FOLDERS"):
 # 网格靠什么骨判断「这是身体」：常见的骨盆骨名，命中任意一个即可
 PELVIS_PROBES = ["Hips", "hips", "pelvis", "hip", "腰", "root_x", "Bip001-Pelvis"]
 OUTPUT_NAME = "bone_hierarchy.json"
+WEIGHT_SAMPLE_STEP = 5      # 权重按每 5 个顶点取 1 个，足够判断「这条链有没有权重」
 
 
 def class_of(asset_path):
@@ -71,6 +76,40 @@ def pick_mesh(meshes):
     return ordered[0] if ordered else None
 
 
+def read_bone_weights(mesh_path):
+    """每根骨的蒙皮权重总量（按顶点抽样）。读不到就返回空字典，plan 会退回按骨名挑链。"""
+    mesh = unreal.load_asset(mesh_path) if mesh_path else None
+    if mesh is None:
+        return {}
+    try:
+        dynamic = unreal.new_object(unreal.DynamicMesh)
+        copied, _ = unreal.GeometryScript_AssetUtils.copy_mesh_from_skeletal_mesh(
+            mesh, dynamic, unreal.GeometryScriptCopyMeshFromAssetOptions(),
+            unreal.GeometryScriptMeshReadLOD())
+        has_weights, _ = unreal.GeometryScript_BoneWeights.mesh_has_bone_weights(copied)
+        if not has_weights:
+            return {}
+        bones = unreal.GeometryScript_BoneWeights.get_all_bones_info(copied)[1]
+        names = {int(bone.index): str(bone.name) for bone in bones}
+        vertex_count = int(unreal.GeometryScript_MeshQueries.get_vertex_count(copied))
+        totals = {}
+        for vertex_id in range(0, vertex_count, WEIGHT_SAMPLE_STEP):
+            _, weights, ok = unreal.GeometryScript_BoneWeights.get_vertex_bone_weights(copied, vertex_id)
+            if not ok:
+                continue
+            for weight in weights:
+                if weight.weight <= 0.0:
+                    continue
+                name = names.get(int(weight.bone_index))
+                if not name:
+                    continue
+                totals[name] = totals.get(name, 0.0) + float(weight.weight)
+        return {name: round(value, 2) for name, value in totals.items()}
+    except Exception as exc:  # noqa: BLE001
+        unreal.log_warning("read_bone_weights failed for %s: %s" % (mesh_path, exc))
+        return {}
+
+
 def main():
     report = {"characters": {}, "errors": []}
     for folder in CHARACTER_FOLDERS:
@@ -91,11 +130,13 @@ def main():
             if not best["bones"]:
                 report["errors"].append({"character": name, "error": "找不到可读的 ControlRig"})
                 continue
+            mesh_path = pick_mesh(list_assets(folder, {"SkeletalMesh"}))
             report["characters"][name] = {
                 "folder": folder,
                 "control_rig": best["ctrl"],
-                "mesh": pick_mesh(list_assets(folder, {"SkeletalMesh"})),
+                "mesh": mesh_path,
                 "parents": best["bones"],
+                "weights": read_bone_weights(mesh_path),
             }
         except Exception as exc:  # noqa: BLE001
             report["errors"].append({"character": name, "error": str(exc)})

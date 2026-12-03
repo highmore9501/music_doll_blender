@@ -369,7 +369,8 @@ class BellowsConfig:
                 and hand_back_obj.parent != palm_left:
             hand_back_obj.parent = palm_left
 
-        # 双脚与脚部极向量（与屁股下面的 IK 配套，只摆姿势、不参与数据）
+        # 双脚与脚部极向量（与屁股下面的 IK 配套，只摆姿势、不参与 Rust 端计算，
+        # 位置/朝向随演奏者数据导出导入）
         for short in self.foot_controllers.values():
             self.create_or_update_object(
                 self.obj_name(short), "sphere", foot_collection)

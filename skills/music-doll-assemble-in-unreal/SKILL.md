@@ -1,6 +1,6 @@
 ---
 name: music-doll-assemble-in-unreal
-description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 BB_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的乐手的图表搬过来、**按导出包里的 rig.json 逐条复现这个人物自己的约束**（IK 链长与链骨、分轴复制旋转的权重、目标里没有的骨要删节点），最后导入演奏者数据、生成一遍动画并逐条对账验收。钢琴（KeyRipple，KR_ 前缀）同样适用，差异见 13b。装配属于纯资产/序列操作，优先在 `-nullrhi` 无头模式下做，只有需要作者目检时才切到有渲染的模式。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」「为什么抄过来的 IK 不对」时使用。English trigger phrases — "assemble the performer in Unreal", "build the BB_ hierarchy", "create the Control Rigs and bind the sequence", "the new player has no controls / won't animate", "copy another character's rig over".
+description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 BB_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的乐手的图表搬过来、**按导出包里的 rig.json 逐条复现这个人物自己的约束**（IK 链长与链骨、分轴复制旋转的权重、目标里没有的骨要删节点），最后导入演奏者数据、生成一遍动画并逐条对账验收。钢琴（KeyRipple，KR_ 前缀）同样适用，差异见 13b。装配属于纯资产/序列操作，优先在 `-nullrhi` 无头模式下做，只有需要作者目检时才切到有渲染的模式。工具集在 MCP 与 Python 两侧是同一套实现，只有 MCP 通道时也能完成换数据文件与生成（见第 14 节）。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」「为什么抄过来的 IK 不对」时使用。English trigger phrases — "assemble the performer in Unreal", "build the BB_ hierarchy", "create the Control Rigs and bind the sequence", "the new player has no controls / won't animate", "copy another character's rig over".
 ---
 
 # 在 Unreal 里组装 MusicDoll 演奏者
@@ -69,11 +69,15 @@ for actor in (beat_bloom, body_actor, kit_actor, stool_actor, stick_l, stick_r):
 
 Blender 侧还有一个前置活：**导出 Unreal 坐标的演奏者数据**（第 11 节），脚本 `export_drummer_unreal.py`。
 
+上表是「脚本 / 面板」视角。**通过 MCP 驱动编辑器的 agent 没有 Python 通道时，每一步都有对应的工具**，
+名字与判定字段见第 14 节；不确定从哪一步开始，先 `ListPerformers` + `GetSequencerState` 看一眼。
+
 插件里的入口多数是 `BlueprintCallable`，Python 能直接调：
 `BeatBloomControlRigProcessor.setup_all_objects()`、`BeatBloomDrumKitProcessor.initialize_drum_kit()`、
 `BeatBloomAnimationProcessor.generate_all_animation()`。
 骨骼控件映射、导入导出这几套（`FBoneControlMappingUtility`、`A…::ImportRecorderInfo`）不是 UFUNCTION，
-Python 调不到，所以 `MusicDollToolset` 模块里有一层 `MusicDollAssemblyTools`（11 个函数，见第 16 节）。
+Python 调不到，所以 `MusicDollToolset` 模块里有一层 `MusicDollAssemblyTools`（13 个函数）。
+这一层和 `MusicDollTools` 都标了 `AICallable`，MCP 客户端连上编辑器就能直接看见——两条路的对照见第 14 节。
 
 ## 1–2. 零件拼装与两套 rig 资产
 
@@ -242,6 +246,9 @@ actor.set_editor_property("animation_file_path", beatbloom)  # 动画数据索�
 unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 ```
 
+走 MCP 时对应的工具是 `MusicDollTools.GenerateAllAnimation`（按演奏者类型自动分派，并把生成期间的
+插件日志挑过之后一起带回）；Python 里直接调 processor 更省事，不用解返回结构体。两者是同一份实现。
+
 判成功的办法：Control Rig 段落里的参数/通道/键数。米娅实测（猪猪侠那首，27 700 帧）：
 
 | 绑定 | 参数 | 通道 | 键 |
@@ -306,7 +313,82 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 以后新增乐器（StringFlow / ZhengDrift / BeatBloom / FretDance / BellowsPulse / HarpGlide …）同样在
 `references/` 下落一份，不往本文件里塞。
 
-## 14. 验收清单
+## 14. 工具集：MCP 与 Python 两条路
+
+插件里有一个独立的 Editor 模块 `MusicDollToolset`，把界面上点的事包成两套工具集。
+**同一份实现、两种调法**：MCP 客户端从工具清单里直接看见并调用，Python 里当静态类调。
+两条路返回的结构体一样，判据也一样。
+
+| 工具集 | 工具数 | 管什么 |
+|---|---|---|
+| `MusicDollToolset.MusicDollTools` | 14 | 查演奏者、换数据文件、生成动画 |
+| `MusicDollToolset.MusicDollAssemblyTools` | 13 | 装配：引用、配置、两套 rig、映射表、导入导出、体检 |
+
+### 怎么发现（MCP 侧）
+
+工具不是写在哪份清单文件里，是 `UFUNCTION(meta = (AICallable))` 被引擎抽出来的，**不需要事先读文档**：
+
+1. 编辑器起 MCP 服务（工程配置 `ModelContextProtocolSettings`：`bAutoStartServer=True`、
+   `ServerPortNumber=8000`、`ServerUrlPath=/mcp`）；
+2. 客户端连 `http://127.0.0.1:8000/mcp`，列工具集（DSH 里是 `list_toolsets` / `describe_toolset`）；
+3. 工具全名 = 工具集名 + 函数名，如 `MusicDollToolset.MusicDollTools.GenerateAllAnimation`。
+   引擎自带的工具集是另一种风格（`editor_toolset.toolsets.skeletal_mesh.SkeletalMeshTools`），
+   名字由注册时决定，**以 `list_toolsets` 实际返回的为准**，别照抄另一种风格去拼；
+4. 函数上方的 `/** */` 注释就是工具描述，`describe_toolset` 给的参数表来自函数签名。
+
+同一台机器上的 MCP 调用长什么样，可以看 `scripts/add_sockets.mjs`（`ue.call(工具集, 工具名, 参数)`）。
+
+服务只在编辑器进程里，编辑器没开就连不上；**改 C++ 加了新工具要重启编辑器**（新 UFUNCTION 不走 Live Coding）。
+
+引擎有个小毛病：带默认值的参数也会被列进 `required`，所以 `generateAllAnimation` 的 `sequencePath`
+要显式传，不用就给空字符串。
+
+### 怎么调（Python 侧）
+
+```python
+assembly = unreal.MusicDollAssemblyTools       # 或 unreal.MusicDollTools
+state = assembly.inspect_assembly(performer)
+```
+
+结构体字段在 Python 里去掉 `b` 前缀（`bSuccess` → `success`、`bSequencerOpen` → `sequencer_open`），
+函数名是 snake_case。`unreal.MusicDollAssemblyTools` 报 `AttributeError` 时先排除拼写，再按
+「模块没加载」查——见第 17 节第 37 条。
+
+### 各步用哪个
+
+下表省略 `MusicDollToolset.` 前缀，`AssemblyTools.` = `MusicDollAssemblyTools.`：
+
+| 步骤 | 工具 | 说明 |
+|---|---|---|
+| 开干前 | `MusicDollTools.ListPerformers`、`GetPerformerInfo` | 列出所有演奏者、数据文件、能不能生成；`RefPath` 就是后面 Performer 参数，`GetPerformerInfo` 用来写后核对 |
+| 第 3 步 | `MusicDollTools.GetSequencerState` | 确认目标序列开着；没开后面全失败 |
+| 第 1–2 步 | `AssemblyTools.SetPerformerReferences`、`LoadPerformerConfig` | 两个骨骼引用、乐器配置（配置入口目前只接鼓手） |
+| 第 5–6 步 | `AssemblyTools.SetupPerformerControlRig`、`InitializeInstrumentControlRig`、`InitBoneControlMapping` | 与脚本里的 snake_case 同名 |
+| 第 7–8 步 | `AssemblyTools.GetBoneControlMapping`、`SetBoneControlMapping`、`SyncBoneControlMapping` | 整表读写；同步 15/15 才算成 |
+| 每步之后 | `AssemblyTools.InspectAssembly` | 引用、配置数、两套 rig、映射条数一次看全 |
+| 第 11 步（导入位姿） | `AssemblyTools.ImportPerformerData` | 只接鼓手；提琴用 Actor 自己的 `import_recorder_info()`，**那个不是 AICallable，MCP 侧没有入口** |
+| 第 12 步（换数据文件） | `MusicDollTools.SetAnimationFile` | 写入后读回、查文件在不在、字段认不认、子文件缺哪些 |
+| 第 12 步（生成） | `MusicDollTools.GenerateAllAnimation` | 按乐器自动分派；不确定演奏者是什么乐器就用它 |
+| 导出位姿 | `AssemblyTools.ExportPerformerData` | 写文件，`bToBlender` 选坐标系 |
+| 出问题 | `AssemblyTools.ScanRigElementScales`、`RepairRigControlScales` | 控件局部缩放含 0 会把子控件压成线、映射落不到骨骼；先扫再修 |
+
+按乐器的生成入口：`GenerateKeyRippleAnimation` / `GenerateStringFlowAnimation` /
+`GenerateFretDanceAnimation` / `GenerateBeatBloomAnimation` / `GenerateZhengDriftAnimation` /
+`GenerateHarpGlideAnimation` / `GenerateWindRiseAnimation` / `GenerateBellowsPulseAnimation` /
+`GenerateSingerAnimation`。吹管与手风琴的入口要显式收产物清单路径，歌手收口型文件。
+
+### 成没成看哪几个字段
+
+- `FMusicDollGenerateResult`：`success`（入口调过且没有 Error 日志）、`entryPoint`、`tracksBefore/After`、
+  `errorCount`、`messages`、`log`。**失败先看 `log`**——插件把原因都打在里面，并已挑过（Error 全带、过程日志只留首尾）。
+- `FMusicDollAssemblyResult`：`success` / `affectedCount` / `failedCount` / `messages`。
+- `FMusicDollPerformerInfo`：`instrumentKind`、`animationFile`、`animationFileExists`、`refPath`。
+
+> 逐个工具的说明见插件里的 `Documentation/AI控制Unreal_MusicDoll工具集.md`；名字与参数以
+> `MusicDollTools.h` / `MusicDollAssemblyTools.h` 为准——那份文档和 `Saved/MusicDollToolsSchema.json`
+> 都是某次导出的快照，会落后于源码。
+
+## 15. 验收清单
 
 `scripts/verify_performer.py` 一次读全，并把 `rig.json` 里的每条约束和图里的节点对账：
 
@@ -316,6 +398,7 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 | 引用 | `SkeletalMeshActor` = 米娅_Body，`DrumKit` = 米娅_DrumKit，配置 10 个鼓件、165 个记录器 |
 | 网格 | body 30 个形态键、32 个材质；鼓组 11 个形态键、5 个材质；鼓槌/凳子静态网格 |
 | 演奏者 rig | 651 骨头 / 46 控件 / 30 曲线 / 77 节点；变量 `BoneControlPairMapping` 存在 |
+| 控件缩放 | `AssemblyTools.ScanRigElementScales` 扫不出「局部缩放含 0 分量」的控件（若报出来，先 `RepairRigControlScales` 修再重做映射） |
 | 映射表 | **15 条**（不含 `controller_root`）；同步 15/15、失败 0；`H_L` 控件全局坐标 == `左手首` 骨头全局坐标 |
 | IK 链 | 15 条全对上：10 条手指/上半身（`Items` 逐骨相同）、2 条手臂（`EndBone=手首` / `ChainLength=3`）、2 条腿（`足D/ひざD/足首D` + `End Ctrl=F`） |
 | 分轴扭转 | 20 个 `CopyRotation` 节点，目标骨与权重逐条等于 Blender 的 `MD_Twist_*`（±0.0001），**全部在执行链上** |
@@ -328,7 +411,7 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 **能读到的都只是「结构对了」**：控件摆没摆对、手指 IK 好不好用、鼓组形变是否跟着敲、动画好不好看，
 要进编辑器看、要播一遍——这一步由作者本人做。
 
-## 15. 脚本
+## 16. 脚本
 
 | 脚本 | 对应步骤 | 说明 |
 |---|---|---|
@@ -348,7 +431,7 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 
 所有脚本顶部都有 `CONFIG`，角色名、资产路径、序列路径、模板乐手都在那里改。
 
-## 16. 踩过的坑
+## 17. 踩过的坑
 
 1. **没有打开的序列 → 所有初始化都失败**：插件的 rig 定位靠扫描当前序列的 Control Rig 轨道，报错只会说「找不到 rig」。
 2. **初始化后不编译就写映射变量 → 写不进去**：变量在蓝图上是「加了但没编译成属性」。工具集的 `InitBoneControlMapping`
@@ -421,12 +504,21 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
     UE 的 `ImportRecorderInfo` 走 `SetControlLocalTransform`，局部值才是对的；不要拿它和
     Blender 控件的世界坐标硬比。判据是生成后 `H_L.Location` 的首键等于源 JSON 的局部 X，
     且 `H_L` 的父控件是 `controller_root`、`H_R` 的父控件是 `Bow_Controller`。
+36. **控件局部缩放含 0 分量，映射看起来全对、控件却落不到骨骼上**：父级缩放为 0 时，子控件的位移
+    会被乘成 0，不管 `SyncBoneControlMapping` 算出什么 local 都白算。先用
+    `AssemblyTools.ScanRigElementScales`（只读，默认从 `/Game` 扫）列出受影响的 rig 与坏控件，
+    再用 `RepairRigControlScales(rig_path)` 把局部缩放归一成 1（位置与旋转不动），然后重做映射。
+37. **`unreal.MusicDollAssemblyTools` 报 `AttributeError`**：先排除拼写，再按「模块没加载」查。工具集是独立的
+    Editor 模块（`Type=Editor`、`PostEngineInit`、依赖引擎插件 `ToolsetRegistry`）；
+    类不存在时先确认 `UnrealEditor-MusicDollToolset.dll` 编出来、且在运行环境里（第 13 节的成套规则同样适用）。
+    没有这个类时 MCP 侧也看不到那两个工具集——它们一起消失，不会只剩一半。
+38. **改完 C++ 新加的工具不出现**：新 `UFUNCTION` 不走 Live Coding，必须重启编辑器；MCP 客户端的工具
+    清单是连上时取的，重启后要重连才看得到。工具存在但调用报缺参时，先看第 14 节的「默认值也进 required」。
 
-## 17. 参照
+## 18. 参照
 
 - 导出那半边：`music-doll-export-to-fbx`（闸门、父级判定、烘焙、manifest 字段含义）
 - Blender 里的控件与 `BB_` 空物体：`music-doll-instrument-controls`
-- 插件工具集：`MusicDollToolset.MusicDollTools`（换数据文件 / 一键生成动画）+ `MusicDollToolset.MusicDollAssemblyTools`
-  （装配用，11 个函数：`SetPerformerReferences` / `LoadPerformerConfig` / `SetupPerformerControlRig` /
-  `InitializeInstrumentControlRig` / `InitBoneControlMapping` / `GetBoneControlMapping` / `SetBoneControlMapping` /
-  `SyncBoneControlMapping` / `ExportPerformerData` / `ImportPerformerData` / `InspectAssembly`）
+- 插件工具集（两套、27 个工具、MCP 与 Python 的调法）：本文第 14 节
+- 工具集的逐个说明：插件里的 `Documentation/AI控制Unreal_MusicDoll工具集.md`（描述性文档，数目与清单以
+  `MusicDollTools.h` / `MusicDollAssemblyTools.h` 为准）

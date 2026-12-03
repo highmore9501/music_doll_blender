@@ -3,10 +3,12 @@
 
 基础控件：手掌 × 2、IK Pivot × 2、脚部 × 2、
 特殊朝向（Middle_Hand / Look_At / Head_Control）× 3。
-辅助控件（仅创建/驱动，不参与 save/load/export/import 数据传递）：
+辅助控件（只在摆姿势时用，不参与 Rust 端计算）：
 - 左右手五指控制器 + ext 辅助控件（挂在手掌 H_L/H_R 下）、
   各手指 pole target（挂在对应 ext 下，命名与 Unreal 端一致：T_pole_L / I_pole_L 等）
 - 左右脚 pole target（FP_L / FP_R，与脚控件同级）
+这些辅助控件的位置/朝向随演奏者数据导出导入（见 io.py 的 pole_controller /
+foot_controller 两段），所以换端时不用重新摆一遍。
 所有控件名带演奏者后缀（<短名>_<suffix>），通过 obj_name / obj 方法访问。
 """
 
@@ -49,7 +51,7 @@ class BeatBloomConfig:
             "right_foot_controller":         "F_R",
         }
 
-        # 左右手五指控制器（辅助控件，仅创建，不参与数据传递）
+        # 左右手五指控制器（辅助控件，只在摆姿势时用，不参与 Rust 端计算）
         self.finger_controllers = {
             "left_thumb":   "T_L",
             "left_index":   "I_L",
@@ -69,7 +71,7 @@ class BeatBloomConfig:
             "right_stick": "stick_R",
         }
 
-        # 左右脚 pole target（与脚控件同级，仅创建，不参与数据传递）
+        # 左右脚 pole target（与脚控件同级，只在摆姿势时用，不参与 Rust 端计算）
         self.foot_pole_controllers = {
             "left_foot_pole":    "FP_L",
             "right_foot_pole":   "FP_R",
@@ -194,7 +196,7 @@ class BeatBloomConfig:
             if stick_obj and hand_obj is not None and stick_obj.parent != hand_obj:
                 stick_obj.parent = hand_obj
 
-        # 辅助控件：手指 + ext + pole（仅创建/驱动，不参与数据传递）
+        # 辅助控件：手指 + ext + pole（只在摆姿势时用，不参与 Rust 端计算）
         self.add_finger_ext_and_poles(hand_coll)
         self.add_foot_poles(foot_coll)
         self.add_ext_drivers()
@@ -289,7 +291,7 @@ class BeatBloomConfig:
             if animation.drivers.find("location", index=axis_index) is not None:
                 control_object.driver_remove("location", axis_index)
 
-    # ── 手指 / ext / pole 辅助控件（仅创建/驱动，不参与数据传递）──
+    # ── 手指 / ext / pole 辅助控件（只在摆姿势时用，不参与 Rust 端计算）──
 
     def add_finger_ext_and_poles(self, hand_coll) -> None:
         """创建左右手五指控制器 + ext 辅助控件 + 各手指 pole target：

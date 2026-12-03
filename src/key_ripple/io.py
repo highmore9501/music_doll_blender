@@ -150,6 +150,24 @@ def export_avatar(
     result["pole_controller"] = pole_controllers
     print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
 
+    # ── 脚部控件（脚 IK 与脚 pole）：只在摆姿势时用，不参与演奏计算 ──
+    foot_controllers = {}
+    foot_found = 0
+    for controller_key, controller_short in key_ripple.foot_controllers.items():
+        full = key_ripple.obj_name(controller_short)
+        obj = bpy.data.objects.get(full)
+        if obj is None:
+            print(f"  • 脚部控件 {full} 不存在，跳过（请先 Setup 创建）")
+            continue
+        entry = {"location": _pos(list(obj.location))}
+        # 脚 pole 只取位置；脚 IK 控件还要带旋转（决定脚的朝向）
+        if not controller_key.endswith("_pole"):
+            entry["rotation_quaternion"] = _rot(list(obj.rotation_quaternion))
+        foot_controllers[controller_short] = entry
+        foot_found += 1
+    result["foot_controller"] = foot_controllers
+    print(f"  • 脚部控件：{foot_found}/{len(key_ripple.foot_controllers)} 个")
+
     # ── 写入文件 ────────────────────────────────────────────
     with open(file_path, "w", encoding="utf-8") as f:
         json.dump(result, f, default=list, indent=4, ensure_ascii=False)
@@ -271,6 +289,23 @@ def import_avatar(
             if loc:
                 obj.location = loc
                 print(f"  ✓ 设置 {obj.name} 位置: {loc}")
+
+        # ── foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置） ──
+        foot_data = data.get("foot_controller", {})
+        for controller_short, foot_info in foot_data.items():
+            full = key_ripple.obj_name(controller_short)
+            obj = bpy.data.objects.get(full)
+            if obj is None:
+                print(f"  • 脚部控件 {full} 不存在，跳过")
+                continue
+            loc = foot_info.get("location")
+            if loc:
+                obj.location = loc
+            quat = foot_info.get("rotation_quaternion")
+            if quat and len(quat) == 4:
+                obj.rotation_mode = "QUATERNION"
+                obj.rotation_quaternion = quat
+            print(f"  ✓ 设置 {obj.name}: {loc}")
 
         print(f".avatar 已从 {file_path} 成功导入")
         return True

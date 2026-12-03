@@ -56,6 +56,80 @@ def field(settings, name):
         return getattr(settings, name, None)
 
 
+def chain_bones_between(mesh, start_bone, end_bone):
+    """从 end 沿父级走到 start，返回 [start, ..., end]；不成链返回 []。"""
+    path = [end_bone]
+    current = end_bone
+    guard = 0
+    while current != start_bone and guard < 64:
+        parent = str(mesh.get_bone_parent(unreal.Name(current)))
+        if not parent or parent == "None" or parent in path:
+            return []
+        path.append(parent)
+        current = parent
+        guard += 1
+    return list(reversed(path)) if current == start_bone else []
+
+
+def read_mesh_weights(mesh, sample_step=5):
+    """每根骨在网格上的蒙皮权重总量（抽样）。读不到返回空字典。"""
+    if mesh is None:
+        return {}
+    try:
+        dynamic = unreal.new_object(unreal.DynamicMesh)
+        copied, _ = unreal.GeometryScript_AssetUtils.copy_mesh_from_skeletal_mesh(
+            mesh, dynamic, unreal.GeometryScriptCopyMeshFromAssetOptions(),
+            unreal.GeometryScriptMeshReadLOD())
+        has_weights, _ = unreal.GeometryScript_BoneWeights.mesh_has_bone_weights(copied)
+        if not has_weights:
+            return {}
+        bones = unreal.GeometryScript_BoneWeights.get_all_bones_info(copied)[1]
+        names = {int(bone.index): str(bone.name) for bone in bones}
+        vertex_count = int(unreal.GeometryScript_MeshQueries.get_vertex_count(copied))
+        totals = {}
+        for vertex_id in range(0, vertex_count, sample_step):
+            _, weights, ok = unreal.GeometryScript_BoneWeights.get_vertex_bone_weights(copied, vertex_id)
+            if not ok:
+                continue
+            for weight in weights:
+                if weight.weight <= 0.0:
+                    continue
+                name = names.get(int(weight.bone_index))
+                if name:
+                    totals[name] = totals.get(name, 0.0) + float(weight.weight)
+        return totals
+    except Exception as exc:  # noqa: BLE001
+        unreal.log_warning("read_mesh_weights failed: %s" % exc)
+        return {}
+
+
+def check_chain_drives_mesh(rig_controller, solver_controller, weights):
+    """每条链在网格上到底有没有权重、肘/膝有没有限位。
+
+    骨头动、网格不动的原因就是这条链一根承重骨都没有（MMD 的 足/ひざ/足首 与 足D/ひざD/足首D 并行，
+    前者常常一根权重都没有）。这一项是「重定向角度合格但腿是僵的」唯一能查出来的地方。
+    """
+    mesh = rig_controller.get_skeletal_mesh()
+    rows = []
+    for chain in rig_controller.get_retarget_chains():
+        chain_name = str(chain.get_editor_property("chain_name"))
+        start = str(rig_controller.get_retarget_chain_start_bone(unreal.Name(chain_name)))
+        end = str(rig_controller.get_retarget_chain_end_bone(unreal.Name(chain_name)))
+        bones = chain_bones_between(mesh, start, end)
+        mass = round(sum(float(weights.get(bone) or 0.0) for bone in bones), 2) if weights else None
+        hinges = []
+        if solver_controller is not None:
+            for bone_name in bones:
+                settings = solver_controller.get_bone_settings(unreal.Name(bone_name))
+                if settings is None:
+                    continue
+                locked = [axis for axis in ("x", "y", "z") if "FREE" not in str(field(settings, axis))]
+                if len(locked) == 2:
+                    hinges.append(bone_name)
+        rows.append({"chain": chain_name, "bones": bones, "weight": mass, "hinges": hinges})
+    return rows
+
+
 def check_fbik(rig_controller, retargeter):
     """检查目标 rig 的 FullBodyIK 与 Retargeter 里的 IK op 接线是否齐全。
 
@@ -114,7 +188,7 @@ def check_fbik(rig_controller, retargeter):
         and checks.get("bone_settings_non_default", 0) > 0
         and checks.get("run_ik_chains", 0) > 0
         and checks["ik_goals_op"])
-    return checks
+    return checks, solver_controller
 
 
 def main():
@@ -139,7 +213,20 @@ def main():
             continue
 
         rig_controller = unreal.IKRigController.get_controller(rig)
-        info["fbik"] = check_fbik(rig_controller, retargeter)
+        fbik_checks, solver_controller = check_fbik(rig_controller, retargeter)
+        info["fbik"] = fbik_checks
+        # 链到底驱不驱动网格、肘/膝有没有限位：重定向角度查不出来的就靠这两项
+        weight_cache = report.setdefault("_weights", {})
+        mesh = rig_controller.get_skeletal_mesh()
+        mesh_key = str(mesh)
+        if mesh_key not in weight_cache:
+            weight_cache[mesh_key] = read_mesh_weights(mesh)
+        chain_rows = check_chain_drives_mesh(rig_controller, solver_controller, weight_cache[mesh_key])
+        info["chains"] = chain_rows
+        info["chains_without_weight"] = [row["chain"] for row in chain_rows
+                                         if row["weight"] is not None and row["weight"] <= 0.0
+                                         and any(word in row["chain"] for word in ("Arm", "Leg"))]
+        info["hinge_bones"] = [hinge for row in chain_rows for hinge in row["hinges"]]
         pairs = source_config.get("test_pairs")
         if not pairs:
             info["error"] = "配置里缺少 test_pairs（源骨架上每条链的起止骨）"
@@ -191,8 +278,18 @@ def main():
             info["checks"]["max_angle"] = round(max(values), 2) if values else None
             info["checks"]["angles_pass"] = bool(values) and max(values) <= max_angle
         empty_folder(temp_dir)
+        info["pass"] = bool(info["checks"].get("angles_pass")
+                            and fbik_checks.get("pass")
+                            and not info["chains_without_weight"])
+        info["warnings"] = []
+        if info["chains_without_weight"]:
+            info["warnings"].append("这些臂/腿链在网格上一根承重骨都没有，重定向后网格不会动："
+                                    + ", ".join(info["chains_without_weight"]))
+        if not info["hinge_bones"]:
+            info["warnings"].append("臂/腿链上没有任何单轴限位（肘/膝），关节可以被拉到任意方向")
         report["sets"][name] = info
 
+    report.pop("_weights", None)
     return report
 
 

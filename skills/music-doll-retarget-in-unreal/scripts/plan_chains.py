@@ -1,10 +1,14 @@
 """按父级关系算出每段链该用哪根起止骨（不需要开 UE）。
 
-输入：dump_bone_hierarchy.py 产出的 JSON（或同结构：{角色: {parents: {骨: 父级}, ...}}）
+输入：dump_bone_hierarchy.py 产出的 JSON（或同结构：{角色: {parents: {骨: 父级}, weights: {骨: 权重}}）
 输出：plan.json（每个角色的骨盆、脊柱、头颈、左右锁骨/手臂/腿）+ report.txt（给人看的核对表）
 
 规则只有一条：**起点必须是终点的祖先**。所以起点一律从末端骨沿父级往上走得到，而不是按名字硬填。
 骨名候选只是给出「起点在哪一层」的线索；不同项目按实际情况往 CANDIDATES 里加。
+
+腿部有两套并行的同名链时（MMD 的 足/ひざ/足首 与 足D/ひざD/足首D、足_L 与 足D_L），
+按**蒙皮权重**选真正驱动身体的那条：没权重的链重定向后骨头会动、网格不动。
+dump 里带 weights 时按权重挑，没有权重时退回按骨名优先（D 链优先，MMD 里它才是承重链）。
 """
 import json
 import sys
@@ -66,8 +70,32 @@ def is_ancestor(parents, start, end):
     return start in ancestors(parents, end)
 
 
+def chain_weight(weights, start, end, parents):
+    """这条链上的骨在网格上的权重总和：0 说明这条链动不了网格。"""
+    path = ancestors(parents, end)
+    if start not in path:
+        return 0.0
+    chain = path[path.index(start):]
+    return round(sum(float(weights.get(bone) or 0.0) for bone in chain), 2)
+
+
+def leg_candidates(parents, names_by_kind, side):
+    """所有「起点是终点祖先」的腿链组合：普通链 / D 链 / 混搭。"""
+    starts = [names_by_kind["thigh"], names_by_kind["thigh_d"]]
+    ends = [names_by_kind["toe"], names_by_kind["foot_ex"]]
+    candidates = []
+    for start in starts:
+        if not start:
+            continue
+        for end in ends:
+            if end and is_ancestor(parents, start, end) and (start, end) not in candidates:
+                candidates.append((start, end))
+    return candidates
+
+
 def plan_character(entry):
     parents = entry.get("parents") or {}
+    weights = entry.get("weights") or {}
     bones = set(parents)
     plan = {"mesh": entry.get("mesh"), "control_rig": entry.get("control_rig"), "errors": []}
     if not bones:
@@ -77,7 +105,7 @@ def plan_character(entry):
     pelvis = first(bones, CANDIDATES["pelvis"])
     neck = first(bones, CANDIDATES["neck"])
     head = first(bones, CANDIDATES["head"])
-    plan.update({"pelvis": pelvis, "neck": neck, "head": head})
+    plan.update({"pelvis": pelvis, "neck": neck, "head": head, "weights": bool(weights)})
     if pelvis is None:
         plan["errors"].append("找不到骨盆骨")
     if neck is None:
@@ -113,21 +141,30 @@ def plan_character(entry):
             plan[f"clavicle_{label}"] = [clavicle, clavicle]
         if arm_start:
             plan[f"arm_{label}"] = [arm_start, hand]
+            if weights:
+                plan.setdefault("arm_weight", {})[label] = chain_weight(weights, arm_start, hand, parents)
 
-        toe = first(bones, expand(NAMES["toe"], side))
-        foot_ex = first(bones, expand(NAMES["foot_ex"], side))
-        thigh = first(bones, expand(NAMES["thigh"], side))
-        thigh_d = first(bones, expand(NAMES["thigh_d"], side))
+        names_by_kind = {"thigh": first(bones, expand(NAMES["thigh"], side)),
+                         "thigh_d": first(bones, expand(NAMES["thigh_d"], side)),
+                         "toe": first(bones, expand(NAMES["toe"], side)),
+                         "foot_ex": first(bones, expand(NAMES["foot_ex"], side))}
+        candidates = leg_candidates(parents, names_by_kind, side)
+        if not candidates:
+            plan["errors"].append(f"{label} 腿链找不到（{names_by_kind}）")
+            continue
 
-        if thigh and toe and is_ancestor(parents, thigh, toe):
-            plan[f"leg_{label}"] = [thigh, toe]
-        elif thigh_d and foot_ex and is_ancestor(parents, thigh_d, foot_ex):
-            plan[f"leg_{label}"] = [thigh_d, foot_ex]   # 只有 D 链的模型
-        elif thigh and foot_ex and is_ancestor(parents, thigh, foot_ex):
-            plan[f"leg_{label}"] = [thigh, foot_ex]
-        else:
-            plan["errors"].append(
-                f"{label} 腿链找不到（thigh={thigh} thigh_d={thigh_d} toe={toe} foot_ex={foot_ex}）")
+        scored = []
+        for start, end in candidates:
+            scored.append({"chain": [start, end], "weight": chain_weight(weights, start, end, parents)})
+        # 有权重就按权重挑（真正驱动网格的那条）；权重相同/没有权重时 D 链优先
+        def rank(item):
+            chain_start, chain_end = item["chain"]
+            prefer_deform = 0 if (chain_start == names_by_kind["thigh_d"]) else 1
+            return (-item["weight"], prefer_deform, item["chain"] != [names_by_kind["thigh"], names_by_kind["toe"]])
+        best = sorted(scored, key=rank)[0]
+        plan[f"leg_{label}"] = best["chain"]
+        plan.setdefault("leg_weight", {})[label] = best["weight"]
+        plan.setdefault("leg_candidates", {})[label] = scored
 
     return plan
 
@@ -147,9 +184,18 @@ def main():
     for name, info in plan.items():
         status = "OK" if not info["errors"] else "FAIL"
         lines.append(f"{status} {name}  pelvis={info.get('pelvis')} spine={info.get('spine')} "
-                     f"neck={info.get('neck')} head={info.get('head')}")
-        lines.append(f"     clav_l={info.get('clavicle_left')} arm_l={info.get('arm_left')} leg_l={info.get('leg_left')}")
-        lines.append(f"     clav_r={info.get('clavicle_right')} arm_r={info.get('arm_right')} leg_r={info.get('leg_right')}")
+                     f"neck={info.get('neck')} head={info.get('head')} 权重={'有' if info.get('weights') else '无'}")
+        lines.append(f"     clav_l={info.get('clavicle_left')} arm_l={info.get('arm_left')} "
+                     f"leg_l={info.get('leg_left')} 腿权重={info.get('leg_weight', {}).get('left')} "
+                     f"臂权重={info.get('arm_weight', {}).get('left')}")
+        lines.append(f"     clav_r={info.get('clavicle_right')} arm_r={info.get('arm_right')} "
+                     f"leg_r={info.get('leg_right')} 腿权重={info.get('leg_weight', {}).get('right')} "
+                     f"臂权重={info.get('arm_weight', {}).get('right')}")
+        for side in ("left", "right"):
+            candidates = (info.get("leg_candidates") or {}).get(side) or []
+            if len(candidates) > 1:
+                options = ", ".join(f"{item['chain'][0]}→{item['chain'][1]}={item['weight']}" for item in candidates)
+                lines.append(f"     {side} 腿候选（权重）: {options}")
         if info["errors"]:
             lines.append("     errors: " + "; ".join(info["errors"]))
 

@@ -8,12 +8,15 @@
     "output_folder": "/Game/MyCharacters/ExampleCharacter/动作"
   },
   "fbik": {
-    "_comment": "mode: copy（照源 rig 补 FullBodyIK，源没有 solver 就用模板值）| auto（引擎 apply_auto_fbik，只认已知模板）| off。solver_root: skeleton（骨架根）| pelvis | 具体骨名。limits: none（只加刚度，重定向时最稳）| hinge（锁两轴 + preferred angle，给下游 IK 用）| copy_source（照抄源 rig，轴可能不对）。root_behavior: pre-pull | pin | free。retargeter_op: enabled（IK 参与烘焙，必须逐套验收）| disabled（与 UE 生成的重定向器一致）| untouched。",
+    "_comment": "mode: copy（照源 rig 补 FullBodyIK，源没有 solver 就用模板值）| auto（引擎 apply_auto_fbik，只认已知模板）| off。solver_root: skeleton（骨架根）| pelvis | 具体骨名。limits: copy（默认，逐链逐骨照抄源 rig 的刚度/单轴限位/90°，轴按目标骨架重算）| hinge（只按目标几何补肘膝限位）| none（只加刚度）。root_behavior: free（默认，根骨不跟着跑）| pre-pull | pin。pull_alpha: 求解器拉整条链的力度，默认 0。goals: all（手+脚）| legs | arms | none。hinge_sign: unified（默认，左右取同一个符号）| side | flip。align: auto（默认重定向姿势对一次齐）| skip。retargeter_op: disabled（默认，烘焙走纯 FK，与 UE 生成的重定向器一致）| enabled（IK 参与烘焙，必须逐套验收）| untouched。",
     "mode": "copy",
     "solver_root": "skeleton",
-    "limits": "none",
-    "root_behavior": "pre-pull",
-    "retargeter_op": "enabled"
+    "limits": "copy",
+    "root_behavior": "free",
+    "pull_alpha": 0.0,
+    "goals": "all",
+    "hinge_sign": "unified",
+    "retargeter_op": "disabled"
   },
   "verification": {
     "frames": [0, 15],

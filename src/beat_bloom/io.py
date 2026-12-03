@@ -236,6 +236,28 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
     export_data["pole_controller"] = pole_controllers
     print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
 
+    # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置），只用于摆姿势
+    foot_controllers = {}
+    foot_pole_shorts = set(cfg.foot_pole_controllers.values())
+    foot_shorts = (list(cfg.foot_controllers.values()) + list(foot_pole_shorts))
+    foot_found = 0
+    for foot_short in foot_shorts:
+        full = cfg.obj_name(foot_short)
+        obj = bpy.data.objects.get(full)
+        if obj is None:
+            print(f"  • 脚部控件 {full} 不存在，跳过（请先 Setup 创建）")
+            continue
+        entry = {"location": _pos([obj.location.x, obj.location.y, obj.location.z])}
+        # 脚 pole 只取位置；脚 IK 控件还要带旋转（决定脚的朝向）
+        if foot_short not in foot_pole_shorts:
+            entry["rotation_quaternion"] = _rot(
+                [obj.rotation_quaternion.w, obj.rotation_quaternion.x,
+                 obj.rotation_quaternion.y, obj.rotation_quaternion.z])
+        foot_controllers[foot_short] = entry
+        foot_found += 1
+    export_data["foot_controller"] = foot_controllers
+    print(f"  • 脚部控件：{foot_found}/{len(foot_shorts)} 个")
+
     with open(file_path, "w", encoding="utf-8") as f:
         json.dump(export_data, f, indent=2, ensure_ascii=False)
 
@@ -413,5 +435,21 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
         if loc:
             obj.location = loc
             print(f"  ✓ 设置 {obj.name} 位置: {loc}")
+
+    # foot_controller → 脚部控件（位置 + 旋转）与脚 pole（位置）
+    for foot_short, foot_info in import_data.get("foot_controller", {}).items():
+        full = cfg.obj_name(foot_short)
+        obj = bpy.data.objects.get(full)
+        if obj is None:
+            print(f"  • 脚部控件 {full} 不存在，跳过")
+            continue
+        loc = foot_info.get("location")
+        if loc:
+            obj.location = loc
+        quat = foot_info.get("rotation_quaternion")
+        if quat and len(quat) == 4:
+            obj.rotation_mode = 'QUATERNION'
+            obj.rotation_quaternion = quat
+        print(f"  ✓ 设置 {obj.name}: {loc}")
 
     print(f"✓ 导入完成：{len(recorder_info)} 条记录器信息 ← {file_path}")

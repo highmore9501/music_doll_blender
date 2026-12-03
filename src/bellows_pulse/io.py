@@ -56,7 +56,9 @@ FILE_NOTE = (
     "是同一颗按钮未按下与按到底时的表面中心，用来算按下方向与行程），"
     "hands 是左右手在键区两端的基准手型：low 是手指按在按钮上的演奏姿态，high 是手指放松的"
     "休息姿态（五指只记位置，手掌与极向量记位置 + 旋转），"
-    "pivots 是风箱打开 / 合拢时两根键区枢轴的位姿。"
+    "pivots 是风箱打开 / 合拢时两根键区枢轴的位姿，"
+    "pole_controller 是手指极向量的位置，foot_controller 是双脚与脚部极向量的姿态"
+    "（脚 IK 带旋转、脚部极向量只带位置）。"
 )
 
 #: 基准手型的默认旋转（四元数恒等），文件里没写旋转时用它
@@ -322,6 +324,64 @@ def _warn_missing_hand_pose(hands: dict) -> None:
               f"Rust 侧会报资产缺项，请把两端都采一遍")
 
 
+# ── 极向量 / 脚部控件（调一次就不用再动，导出时现场读、导入时现场写）──
+
+def pole_entries(config) -> dict:
+    """手指极向量的当前姿态 → `{短名: {location}}`（挂在 ext 下，只取位置）"""
+    entries = {}
+    for short in config.get_pole_controller_shorts():
+        pole_obj = config.obj(short)
+        if pole_obj is None:
+            print(f"  • 极向量 {config.obj_name(short)} 不存在，跳过（请先 Setup 创建）")
+            continue
+        entries[short] = {"location": [float(value) for value in pole_obj.location]}
+    return entries
+
+
+def foot_entries(config) -> dict:
+    """双脚的当前姿态 → `{短名: {location, rotation_quaternion}}`。
+
+    脚部极向量（FP_*）只要位置；脚 IK 控件（F_*）还要朝向，否则脚掌的转向会丢。
+    """
+    foot_pole_shorts = set(config.foot_pole_controllers.values())
+    entries = {}
+    for short in list(config.foot_controllers.values()) + list(foot_pole_shorts):
+        foot_obj = config.obj(short)
+        if foot_obj is None:
+            print(f"  • 脚部控件 {config.obj_name(short)} 不存在，跳过（请先 Setup 创建）")
+            continue
+        entry = {"location": [float(value) for value in foot_obj.location]}
+        if short not in foot_pole_shorts:
+            entry["rotation_quaternion"] = [
+                float(value) for value in foot_obj.rotation_quaternion]
+        entries[short] = entry
+    return entries
+
+
+def apply_controllers(config, entries: dict) -> dict:
+    """把极向量 / 脚部控件的姿态写回场景对象，返回 `{"applied": n, "missing": n}`"""
+    applied = 0
+    missing = 0
+    for short, entry in (entries or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        ctrl_obj = config.obj(short)
+        if ctrl_obj is None:
+            missing += 1
+            print(f"  • 控件 {config.obj_name(short)} 不存在，跳过（请先 Setup 创建）")
+            continue
+        location = _numbers(entry.get("location"), 3)
+        if location is not None:
+            ctrl_obj.location = (location[0], location[1], location[2])
+        rotation = _numbers(entry.get("rotation_quaternion"), 4)
+        if rotation is not None:
+            ctrl_obj.rotation_mode = "QUATERNION"
+            ctrl_obj.rotation_quaternion = (
+                rotation[0], rotation[1], rotation[2], rotation[3])
+        applied += 1
+    return {"applied": applied, "missing": missing}
+
+
 # ── 导出 ──────────────────────────────────────────────────────
 
 def export_accordion(file_path: str, config, skeleton,
@@ -348,6 +408,10 @@ def export_accordion(file_path: str, config, skeleton,
     hands = convert_hands(hands_section(skeleton), position_to, rotation_to)
     pivots = convert_pose_groups(pivots_section(skeleton),
                                  position_to, rotation_to)
+    poles = convert_pose_groups({"poles": pole_entries(config)},
+                                position_to, rotation_to).get("poles", {})
+    feet = convert_pose_groups({"feet": foot_entries(config)},
+                               position_to, rotation_to).get("feet", {})
     _warn_missing_hand_pose(hands)
 
     export_data = {
@@ -361,6 +425,8 @@ def export_accordion(file_path: str, config, skeleton,
         "points": points,
         "hands": hands,
         "pivots": pivots,
+        "pole_controller": poles,
+        "foot_controller": feet,
     }
 
     output_path = _ensure_accordion_path(file_path)
@@ -376,9 +442,11 @@ def export_accordion(file_path: str, config, skeleton,
     coordinate_note = "（Unreal 坐标系）" if for_unreal else ""
     print(f"  ✓ 已导出{coordinate_note} {export_data['right']['layout']} 键区配置、"
           f"{recorder_count} 个记录器坐标、基准手型 {hand_counts}、"
-          f"枢轴姿态 {pivot_counts} → {output_path}")
+          f"枢轴姿态 {pivot_counts}、极向量 {len(poles)} 个、"
+          f"脚部控件 {len(feet)} 个 → {output_path}")
     return {"path": output_path, "recorders": recorder_count,
-            "hands": hand_counts, "pivots": pivot_counts}
+            "hands": hand_counts, "pivots": pivot_counts,
+            "poles": len(poles), "feet": len(feet)}
 
 
 # ── 导入：文件 → 乐器属性 ─────────────────────────────────────
@@ -578,9 +646,19 @@ def import_accordion(file_path: str, config, skeleton) -> dict:
     pivots = apply_pivots(
         skeleton, convert_pose_groups(file_data.get("pivots") or {},
                                       position_to, rotation_to))
+    poles = apply_controllers(
+        config, convert_pose_groups(
+            {"poles": file_data.get("pole_controller") or {}},
+            position_to, rotation_to).get("poles", {}))
+    feet = apply_controllers(
+        config, convert_pose_groups(
+            {"feet": file_data.get("foot_controller") or {}},
+            position_to, rotation_to).get("feet", {}))
 
     print(f"  ✓ 已导入 .accordion ← {file_path}"
           f"（记录器 {recorders['applied']} 个，缺失 {recorders['missing']} 个；"
-          f"基准手型 {hands}；枢轴姿态 {pivots}）")
+          f"基准手型 {hands}；枢轴姿态 {pivots}；"
+          f"极向量 {poles['applied']} 个；脚部控件 {feet['applied']} 个）")
     return {"path": file_path, "settings": settings,
-            "recorders": recorders, "hands": hands, "pivots": pivots}
+            "recorders": recorders, "hands": hands, "pivots": pivots,
+            "poles": poles, "feet": feet}

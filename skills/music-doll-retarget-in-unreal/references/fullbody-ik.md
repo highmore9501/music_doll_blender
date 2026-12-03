@@ -28,20 +28,23 @@ IK Goal 是「对外的名字」：AnimBP、ControlRig、Retargeter 都是用 go
 
 | rig | 骨架 | solver 根 | root behavior / pull α | goals | 刚度 | 肘/膝 |
 |---|---|---|---|---|---|---|
-| 人偶源 rig | UE Mannequin | `pelvis` | FREE / 0 | LeftFootIK→`ball_l`、LeftHandIK→`hand_l`、右侧同理 | `pelvis` .95、`clavicle_*` .95、`foot_*` .85 | 肘 `lowerarm_*`、膝 `calf_*`：X/Y 锁、Z 自由，90° |
+| 人偶源 rig | UE Mannequin | `pelvis` | FREE / 0 | LeftFootIK→`ball_l`、LeftHandIK→`hand_l`、右侧同理 | `pelvis` .95、`clavicle_*` .95、`foot_*` .85 | 肘 `lowerarm_*`、膝 `calf_*`：只给 90° preferred angle，三轴都是 FREE |
 | MMD 目标 rig | 652 骨 MMD 角色 | `全ての親` | PRE_PULL / 1 | `手首_*_Goal`、`足先EX_*_Goal` | `全ての親` .95、`肩C_*` .95、`足先EX_*` .85 | 肘 `腕捩_*`：X/Y 锁、Z 自由；膝 `ひざD_*`：X 自由、Y/Z 锁 |
 | Mixamo 源 rig | mixamo | `Hips` | FREE / 0 | LeftFootIK→`LeftToeBase` 等 | `Hips` .95、`*Shoulder` .95、`*Foot` .85 | 肘 `*ForeArm`：X/Z 锁、Y 自由；膝 `*Leg`：Y/Z 锁、X 自由 |
 
-三条规律：
+四条规律（前三条是看 UE 生成的 rig 读出来的，第四条是 2026-12 批量修复时实测出来的）：
 
 1. **目标 rig 的 solver 根是骨架根**（`全ての親`），不是 retarget root（`腰`）。PBIK 只接管根骨以下的骨。
-2. **目标 rig 用 PRE_PULL + pull α 1.0**，源 rig 用 FREE + 0。目标骨架多出来的根骨（`全ての親`）
-   不该被整段拖走。
-3. **肘/膝的铰链轴是每副骨架不一样的**——Mannequin 的肘膝都绕 Z 弯，这个 MMD 角色的膝绕 X 弯。
-   UE 是从骨架自己算的，不是照抄模板。**锁错轴等于把关节焊死**；而且从重定向姿势算出的
-   preferred angle 符号左右还会相反，写反的后果见下面实测。所以脚本默认 `limits: "none"`
-   （只加刚度），需要限位时用 `hinge`：按目标 rig 自己的 retarget pose 算弯曲轴、锁另外两轴、
-   左右统一符号。
+2. **肘/膝的铰链轴是每副骨架不一样的**——Mannequin 的肘膝都绕 Z 弯，MMD 角色的膝绕 X 弯。
+   UE 是从骨架自己算的，不是照抄模板。**锁错轴等于把关节焊死。**
+3. **源 rig 用「限位」还是「preferred angle」并不统一**：mixamo 源锁两轴留一轴再给 90°，
+   人偶源三轴全 FREE、只给 90° preferred angle。两种都表示「这个关节只能往一个方向弯到 90°」，
+   所以照抄时要连**意图**一起抄，不能只认 locked 那个字段。
+4. **`root_behavior` 和 pull α 千万别照抄目标 rig 的老值**：PRE_PULL + pull 1.0 在
+   「solver 根 = 骨架根」的骨架上会把整段躯干一起拖走。实测 `米娅古筝` 标准源：
+   PRE_PULL 时左臂 20.11°，同一套资产只把 `root_behavior` 改成 FREE 就是 0.01°。
+   同理 pull α 由源 rig 的 1.0 改成 0 后，`米娅古筝` 标准源从 26.84° 降到 3.66°。
+   所以默认是 **FREE + pull 0**，与两条源 rig 自己的取值一致。
 
 ## 脚本补了什么
 
@@ -49,18 +52,26 @@ IK Goal 是「对外的名字」：AnimBP、ControlRig、Retargeter 都是用 go
 
 1. **Goal**：源 rig 有哪些 goal 就建同名的；源 rig 没有 goal（例如人偶模板 rig）就按
    `*Arm` / `*Leg` 链的末端骨造 `<末端骨>_Goal`。goal 的骨位 = 目标同名链的末端骨，
-   然后 `set_retarget_chain_goal(链名, goal名)` 把链挂上。
+   然后 `set_retarget_chain_goal(链名, goal名)` 把链挂上。`fbik.goals` 可以只建脚的（`legs`）
+   或只建手的（`arms`），但已存在的 goal 不会被删，只是不再挂到链上。
 2. **Solver**：`add_solver("/Script/IKRig.IKRigFullBodyIKSolver")`；根骨默认取骨架根
    （retarget root 沿父级走到顶），可用 `fbik.solver_root` 改成 `pelvis` 或具体骨名。
-3. **Solver 设置**：标量（iterations / mass / max angle / over relaxation / allow stretch /
-   global pull chain alpha）照源 rig；`root_behavior` 用配置里的，默认 PrePull。
+3. **Solver 设置**：标量（iterations / mass / max angle / over relaxation / allow stretch）照源 rig；
+   `root_behavior` 默认 FREE、`global_pull_chain_alpha` 默认 0（原因见上面第 4 条）。
 4. **Goal 设置**：`chain_depth`、`strength_alpha`、`pull_chain_alpha`、`pin_rotation` 照源 rig。
-5. **每根骨**：根骨 0.95、锁骨末端 0.95、脚末端 0.85。限位与 preferred angle 默认不写
-   （`limits: "none"`）；要写时用 `hinge`：按目标 rig 自己的重定向姿势算弯曲轴、锁另外两轴、
-   左右统一符号（原因见下面「为什么人偶源 + 右臂会崩到 61°」）。
+5. **每根骨**：默认 `limits: "copy"`——把源 rig 每条链上每根骨的设置，按「链内相对位置」
+   搬到目标链的同位置骨上：
+   - 刚度（rotation / position stiffness）照数值搬；
+   - 源骨上「锁两轴」「有 preferred angle」都算铰链，但**只认链中间的关节**
+     （第 1 根是肩/髋、最后一根是手/脚，必须能自由转，不能锁）；
+   - **轴不照搬**：源骨架的肘膝绕哪个轴弯跟目标骨架无关，按目标 rig 自己的 retarget pose
+     在那个关节上重算（`find_hinge(joint_index)`，上段方向 × 下段方向）；
+   - preferred angle 的**角度大小**照搬（一般 90°），符号左右统一（`hinge_sign: "unified"`）；
+   - 源链只有 1 根骨时（锁骨常见）映射到目标链的**最后一根**——那才是承重的那根。
    写之前先 `remove_bone_setting` 清掉旧设置，否则改配置重跑等于没改。
 6. **接线**：Retargeter 里补一个 `Retarget IK Goals`（IK Chains op）作为 `Run IK Rig` 的子 op，
    `Run IK Rig` op 的链表由引擎按「有 goal 的链」自动生成。
+   这个 op 默认**关**（`fbik.retargeter_op: "disabled"`），原因见下面「IK 到底参不参与烘焙」。
 
 `fbik.mode: "auto"` 则直接调引擎的 `apply_auto_fbik()`——它只认已知模板，MMD/DAZ 这类自建骨架会
 返回 `False` 且什么都不做，所以默认不用它。
@@ -93,11 +104,31 @@ IK 的结果与纯 FK 会差几度。
 | FB IK，IK op 开、限位 none | 8.62° | 5.50° |
 | FB IK，IK op 开、限位 hinge（右肘符号写反） | 61.67° | 5.62° |
 
-两个结论：
+2026-12 在 KeyRipple 全量修复时又做了一轮拆解（70 套资产、每套一条真实动画、比 4~6 条链的方向角），
+这回找到的是**两个会把整条腿/手臂拽歪的开关**，跟限位无关：
 
-- IK 开着和关着差 3° 以内，都在 10° 容差内；「装不装 FB IK」不影响能不能出片，影响的是
-  链末端是否被硬拉到目标位置、以及下游有没有 goal 可用。
-- 但**限位写错会把结果彻底毁掉**，见下。
+| 米娅古筝 标准源 | 左臂 | 右臂 | 左腿 | 右腿 | 最大 |
+|---|---|---|---|---|---|
+| IK op 开 + PRE_PULL + pull 1.0 | 20.11° | 7.71° | 10.42° | — | 20.11° |
+| 同上但 `root_behavior: free` | 0.01° | 2.05° | 3.64° | 0.41° | 3.64° |
+| 同上但 pull α 留 1.0 | 0.01° | 2.06° | 3.66° | 0.43° | 26.84°（另一帧） |
+
+而「IK op 开」本身在另一批角色上也会出问题：`优菈` 右腿 41.74°、`芙宁娜` 标准 43.38°，
+把 `Run IK Rig` op 关掉恢复到 6.91° / 4.5° 级别。原因还是 goal 把腿往目标点硬拉，
+而膝被限位锁成单轴之后目标点够不到，求解器只好把髋一起拧过去。
+
+所以三件事都是默认值：
+
+- `root_behavior: "free"`、`pull_alpha: 0`（solver 设置照抄源 rig 的两个标量会踩上面第一条）；
+- `limits: "copy"`（限位照抄源 rig 的意图，轴按目标骨架算）；
+- `retargeter_op: "disabled"`（IK 结构与 goal 都齐，但**烘焙默认走纯 FK**）。
+  UE 自己生成的 Retargeter 也是关的；要脚部固定、手贴道具再显式打开，并逐套验收。
+
+### 为什么关掉 IK 反而对
+
+目标骨架和源骨架的骨长比例一旦不同，goal 就无法同时满足「方向」和「位置」：IK 保位置就会牺牲方向。
+重定向的目的本来就是搬旋转，方向一致性比链末端位置更重要；需要末端位置时那是动画层面的问题
+（Foot IK、ControlRig 修正），不该在批量重定向这一步用 FK 的精度去换。
 
 ### 为什么人偶源 + 右臂会崩到 61°
 
@@ -122,9 +153,14 @@ IK 的结果与纯 FK 会差几度。
 | 不限位、不给 preferred angle | 4.06° |
 | 完全不写这根骨的设置 | 4.06° |
 
-所以默认 `limits: "none"`：只保留刚度，不写限位和 preferred angle。要给下游 AnimBP 的 IK 用时
-再开 `hinge`，此时脚本会把左右两侧的符号统一（取带 Left 那一侧的符号），因为**同一副骨架的
-左右关节朝向通常同向**，而重定向姿势算出来的叉乘符号左右会相反。
+所以 2026-12 之前默认 `limits: "none"`：只保留刚度，不写限位和 preferred angle。
+现在默认改成 `limits: "copy"`，理由是：限位是**下游 IK 唯一能用的关节约束**，缺了就等于下游
+把膝盖当球关节使；而只要 `root_behavior: free` + pull 0 + IK op 关，限位写进去不会影响烘焙结果
+（同一套资产 `limits: none` 与 `limits: copy` 的验收角完全一样，逐套比对过）。
+
+怀疑限位符号时，先用 `hinge_sign` 换三种策略（`unified` / `side` / `flip`）各验一遍再决定；
+在 70 套资产上实测，符号策略对**烘焙**结果的影响在 0~3° 之间，不构成 61° 那种量级的问题——
+61° 那次的根因是 IK op 开着 + PRE_PULL，限位符号只是最后一根稻草。
 
 ### 顺带排除的猜想：A-Pose / T-Pose 不一致
 

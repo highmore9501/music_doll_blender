@@ -143,8 +143,12 @@ unreal.KeyRippleAnimationProcessor.generate_all_animation(performer)
 library.save_asset(sequence_path)
 ```
 
-旧二进制里 `unreal.MusicDollTools` 可能没有 `generate_key_ripple_animation`，直接调
-`KeyRippleAnimationProcessor` 更稳。正常日志里能看到：
+Python 里直接调 `KeyRippleAnimationProcessor` 最省事，不用解返回结构体。走 MCP 时用
+`MusicDollToolset.MusicDollTools.GenerateKeyRippleAnimation`（不确定乐器就用自动分派的
+`GenerateAllAnimation`），返回的 `success` / `errorCount` / `log` 能直接判成败，判断口径见 SKILL.md 第 14 节。
+旧二进制里可能没有这些工具——`unreal.MusicDollTools` 上属性不存在就退回 processor，别以为是自己调错了。
+
+正常日志里能看到：
 
 - 身体侧：`Total controls to process: 15`、`Total keyframes added to Sequencer: 12575`（量级随曲子变）；
 - 琴键侧：`Wrote 32 morph target animations`（只有这段曲子用到的键）；
