@@ -371,7 +371,7 @@ SF_Mia
 | 古筝 | `zheng_drift` | `adapters/zheng_drift.py` | 无要求，保持原位 | 有（`Head_Control` + `Look_At`，挂在 `Middle_Hand` 下） |
 | 架子鼓 | `beat_bloom` | `adapters/beat_bloom.py` | 无要求，保持原位 | 有（`Head_Control` + `Look_At`，`Middle_Hand` 走关键帧） |
 | 吉他 | `fret_dance` | `adapters/fret_dance.py` | 胸骨 `上半身2`；`--variant finger_style/electric/bass`；模块没有脚控件，用 `fallback_controls` 补 | 没有 |
-| 手风琴 | `bellows_pulse` | `adapters/bellows_pulse.py` | 胸骨 `上半身2`；setup 已建目标留空的约束 | 没有 |
+| 手风琴 | `bellows_pulse` | `adapters/bellows_pulse.py` | 胸骨 `上半身2`；setup 已建目标留空的约束 | 没有（rig 阶段搭过头链的，改名沿用即可，见下面手风琴专节） |
 | 小提琴 / 中提琴 | `string_flow` | 内置（`--variant violin`） | 颈骨 `首` | 没有 |
 | 大提琴 | `string_flow` | 内置（`--variant cello`） | 必须给尾钉锚点 | 没有 |
 | 竖琴 | `harp_glide` | 尚未实测 | 必须给支点锚点 | 有 `Look_At` 与 `Head`（不是 `Head_Control`），暂未接 |
@@ -398,6 +398,166 @@ ADAPTER = {
     # 可选：fallback_controls，给模块没生成的 test 对照项补空物体
 }
 ```
+
+## 手风琴（BellowsPulse）：比别的乐器多三件事
+
+手风琴和提琴/钢琴不一样：**乐器自己是一套带约束的骨架**（风箱链 + IK + Spline IK + 一堆 LOCAL
+空间复制），前面那七步只把它当"乐器物体"挂上去，接不上。完整流程是「先并骨架 → 再装控件 →
+再接线」。下面这套是 2026-12-05 在米提亚（键盘式右手）上跑通的，对照文件是同目录的瓦列里（按钮式右手）。
+
+### A. 先把乐器骨架并进人物骨架
+
+瓦列里的成品是**一套骨架**（`瓦列里_arm_valeriy`，859 骨，风箱骨 `bellow_chain_*` 就在里面，
+`bellow_chain_000` 挂在 `上半身2` 下）。米提亚拿到的资产是两套骨架，照瓦列里的结构并过去：
+
+| 做法 | 结果 |
+|---|---|
+| 逐根复制骨骼（head/tail/朝向/父级/变形开关）到人物骨架 | rest 矩阵与源骨架逐项 0 差 |
+| 复制姿态约束（目标、极向量、链长、空间全带过来，subtarget 跟着改名） | 33 条约束，语义不变 |
+| 键区骨 `left`/`right` → `left_bone`/`right_bone` | 同步改顶点组（bellows 的 `left` 545 顶点 / `right` 458 顶点）与 `Copy Scale` 的 subtarget，否则变形错 |
+| 蒙皮网格的 Armature 修改器改指人物骨架、骨骼父子对象改挂人物骨架 | 4 个网格 + 1 条曲线 |
+| 删掉原乐器骨架与它的根空物体 | 枢轴空物体先按世界位姿摘下来（后面还要用它摆位置） |
+
+**三个坑（都实测踩到过）**：
+
+1. **Blender 5.0 把 IK 的拉伸/刚度/限制挪到了 `PoseBone` 上**（4.x 在 `Bone` 上：`ik_stretch` 等）。
+   只复制 `Bone` 级属性 → 风箱链不再被 IK 压缩，整条链直挺挺，风箱网格差 26 个单位（26 cm）。
+   复制姿态属性时把 `pose_bone.ik_stretch`、`ik_stiffness_*`、`use_ik_limit_*`、`lock_ik_*` 一起带过来。
+2. **骨骼父级对象改挂要"先挂父级、刷新依赖图、再写世界矩阵"**，否则用旧父级反推，
+   键区网格会整体飞掉（实测 `keyboard` 偏 45 个单位）。同一次刷新里连续设置也不行，必须中间 `view_layer.update()`。
+3. **不要用 `bpy.ops.object.join()` 合并两套骨架**：它会把蒙皮网格的 Armature 修改器对象清成 `None`
+   （实测 bellows 差 130 个单位），而且不给你改键区骨的顶点组。
+
+合并后用**逐顶点世界坐标**核对（`evaluated_get` + `to_mesh`）：本例 5 个网格的最大位移
+0.00016 单位 = 1.6 µm，判定为"没动过"。
+
+### B. 装控件前的两件准备
+
+1. **先写乐器属性**：`setup_all_objects()` 只在骨骼上**已有** `bellows_pulse_settings` 时才建键区记录器。
+   米提亚是键盘式右手，写默认设置（`right.layout = "keyboard"`，48~84 号音）+ `left_instrument = "left_buttons"`。
+   不写这一句，装完只有控件、没有记录器。
+2. **rig 阶段留下的头部链**：手风琴模块不建头部控件，`Head_Control_test` / `Look_At_test` 会留到安装之后。
+   按 naming 约定，装之前先把它们改名成 `Head_Control_<后缀>` / `Look_At_<后缀>`（只改对象名，
+   约束按 ID 引用，不用动），这样交付文件里所有控件都带后缀、跟其它演奏者一致。
+   （旧版脚本会把这些 `*_test` 的引用误判成"没换干净"并中止；2026-12-05 已改成只检查**本轮要删的**那批。）
+
+安装命令和别的乐器一样，显式给 `--instrument-object keyboard`（右键区网格登记成演奏者乐器物体）：
+
+```powershell
+& $blender -b --factory-startup `
+  -P "$skill\scripts\install_instrument_controls.py" -- `
+  --file "<工作目录>\<角色名>.blend" --performer mitiya `
+  --instrument bellows_pulse --adapter-file "$skill\adapters\bellows_pulse.py" `
+  --armature 米提亚_arm --instrument-object keyboard `
+  --out "<工作目录>\<角色名>_控件.blend" --report "controls_report.json"
+```
+
+那 28 项通用映射（手掌/手指/脚/`controller_root`）照旧自动完成；手风琴多出来的 19 个对象
+（`left_bone` / `right_bone` / `*_bone_root` / 三个枢轴 / `hand_back` / 记录器）**脚本不管**，进下一步。
+
+### C. 装完之后的接线（脚本不管的那部分）
+
+按这个顺序做，每步都要复核世界坐标有没有漂：
+
+1. **填键区跟随器**：`left_bone` / `right_bone` 上的 `Copy Transforms`（世界空间 REPLACE）指向骨架的
+   `left_bone` / `right_bone` 骨；`left_bone_root` / `right_bone_root` 的 `Copy Location + Copy Rotation` 同理。
+2. **立刻把手的位姿写回去**：这两个空物体从原点跳到骨骼坐标系，`H_L/H_R/HP_L/HP_R` 会整体被带走
+   ——实测不写回去，人物网格位移 80 个单位（80 cm，手臂直接飞了）。正确做法是填约束前记下四个手掌世界矩阵，
+   填完刷新一次、再逐个写回世界矩阵；这样手掌相对键区骨的偏移就固化成"当前姿势"。
+3. **键区网格改挂**：`keyboard` → `right_bone_root`、`left_buttons` → `left_bone_root`、
+   皮带曲线 `left_curve` → `left_bone`（都是 OBJECT 父级 + parent inverse 归零 + 写回世界矩阵）。
+   改完把三个网格连同 `left_belt` 归到 `Instruments_<后缀>` / `Body_<后缀>`，名字补后缀。
+4. **枢轴替换**：模块新建的 `pivot_left/pivot_right/accordion_pivot` 刚建出来堆在原点（本例离琴 1.2 m），
+   要把它们摆到资产原枢轴的世界位姿，再把风箱骨上指向旧枢轴的 `target` / `pole_target` 全改指新控件
+   （本例 8 处：`bellow_chain_00` 的 Copy Location、`bellow_chain_12` 的 IK 目标 + 极向量、
+   `tip` 的 Copy Location/Rotation/Scale、`left`/`right` 的 Copy Scale），最后删掉旧枢轴。
+5. **左手背带接手背**：模块建的 `hand_back` 先落在手掌原点，拖到手背（手背那一侧，和手指极向量同侧），
+   再用 `scripts/wire_bellows_belt.py` 在曲线上绑 Hook——这是背带跟手的关键，做法见下一节。
+6. **写演奏者属性**：`md_left_instrument = "left_buttons"`、`md_info_path` 指向 `.accordion` 的导出路径
+   （瓦列里写在 `bellows_pulse_rust\asset\accordion\` 下，可以用同一个目录）。
+
+### 左手背带怎么被控制（对应瓦列里）
+
+背带本身不是一个"背带控件"，是**骨链跟着曲线、曲线被手背钩住**这三层叠出来的：
+
+```
+左手背带网格 left_belt_<后缀>（蒙皮，34 节骨 left_belt_00…33）
+        ▲ Armature
+        │
+骨链末节 left_belt_33 上一条 Spline IK（chain 20）
+        ▲ 读曲线形状
+        │
+曲线 left_belt_curve_<后缀>（父级 = 键区跟随器 left_bone_<后缀>，琴动它跟着动）
+        ▲ Hook（SMOOTH / strength 1.0，只绑中间那个贝塞尔点）
+        │
+hand_back_<后缀>（空物体，父级 = 左掌 H_L_<后缀>）
+```
+
+- **曲线决定背带走势**：三条贝塞尔点，中间那个点落在手背附近；Spline IK 让骨链贴着这条曲线排开，
+  网格再跟着骨链变形。
+- **曲线的父级是键区跟随器**，不是人物：风箱开合、键区整体移动时背带留在琴上，不会被身体带走。
+- **Hook 只绑中间那一个控制点**：瓦列里钩子的 `vertex_indices` 是 `[3, 4, 5]`
+  （= 中间贝塞尔点的 co + 左右两个手柄），两端不绑——所以背带只有靠近手背的一段跟手，
+  根部仍然钉在琴上。
+- **Hook 参数**：`falloff_type = SMOOTH`、`strength = 1.0`、`vertex_group` 留空。
+  `matrix_inverse` 存的是**绑定时**手背的矩阵逆；绑完再拖 `hand_back`，背带就跟着变形
+  ——作者就是这样把背带贴到手背上的，不是摆好再绑。所以"背带在静止姿势下已经弯了"是正常的，
+  它反映的是手背相对绑定时刻的偏移。
+- **`hand_back` 的命名与层级要求**（模块会自动建，位置要人摆）：
+  名字 `hand_back_<后缀>`、类型空物体 `PLAIN_AXES`、父级 `H_L_<后缀>`、
+  在 `Left_Hand_<后缀>` 集合里、元素显示尺寸 1.0。位置在手背：瓦列里是手掌本地
+  `(-0.36, 0.99, -4.35)`，也就是沿手掌 -Z 方向约 4.3 个单位——**不是**手掌原点。
+  模块新建时先把它放在手掌原点（本地 0、parent inverse 为单位阵），作者再拖到手背；
+  重复 Setup 不会把它拖回原点。
+- **绑 Hook 用脚本做，无头也能跑**：`HookModifier.vertex_indices` 是只读的，只能由 Hook 算子写入；
+  而算子在**编辑模式**下才通过 poll（物体模式一律 `context is incorrect`）。
+  `scripts/wire_bellows_belt.py` 就是按这条做的：进编辑模式全选控制点 → `hook_add_selob` →
+  设 `SMOOTH`/strength 1.0/中心/衰减半径。
+  算子只能绑定整条曲线（逐点选择在脚本里不生效），所以脚本用衰减半径把手背附近那一段圈出来，
+  远端（背带根部）基本不动——与瓦列里"只绑中间三个控制点"效果接近，但不是逐点一致。
+  界面里手工做也可以：选中曲线 → 编辑模式选点 → 加选 `hand_back` → `Ctrl+H`。
+- **怎么验证背带真的跟手**：拖 `H_L` 5 个单位，`left_belt` 的顶点应有同量级的跟随位移
+  （瓦列里实测钩子生效时最大位移 2.44、1264 个顶点动了；钩子被关掉时同一个动作 0）。
+  脚本带 `--verify`，会直接量这几个数。
+
+```powershell
+& $blender -b --factory-startup `
+  -P "$skill\scripts\wire_bellows_belt.py" -- `
+  --file "<工作目录>\<角色名>_控件.blend" --performer mitiya `
+  --hand-back-offset "0,0,-4.35" `
+  --out "<工作目录>\<角色名>_控件_背带.blend" `
+  --report "belt_report.json" --verify
+```
+
+`--hand-back-offset` 是 `hand_back` 在手掌本地空间的偏移（米提亚是 cm 文件，约 4.35；
+米制文件写 `0,0,-0.0435`）；不给就保持文件里原来的位置。已知限制：脚本只绑整条曲线，
+远端靠衰减半径压住，不是逐点只绑中间三个点。
+
+### D. 风箱靠什么开合、开合姿态怎么采
+
+- **开合由左右枢轴的距离决定**，不是缩放：两个枢轴各外移 6 单位，风箱包围盒 +12，键区骨跟着走 6.000，
+  键盘相对键区骨的偏移不变（17.604 → 17.605）。风箱折页的 scale 由 IK 拉伸自动给出。
+- **两个姿态的采法**（面板的「保存枢轴姿态」，脚本里是 `state.save_pivot_pose`）：
+  - `closed` = 资产自带的姿势（米提亚两枢轴间距 47.98）；
+  - `open` = 把左枢轴沿两枢轴连线外移，直到间距等于风箱链的**静止长度**（65.674，左枢轴外移 17.7），
+    这时折页 scale 回到 1.006（≈1.0），就是风箱拉到底。
+- 采完用 `load_pivot_pose("closed")` 还原，交付文件里看到的还是原来那个姿势——本例还原后逐顶点 0 差。
+
+### E. 还留下的作者活（每次装手风琴都要做）
+
+| 事项 | 为什么脚本不做 |
+|---|---|
+| 键区记录器摆到真实按键 | 记录器只是空物体，按键位置要靠人对着网格摆（键盘式 4 个 + 左键区 3 个 + 左右按下/松开各一对） |
+| 两只手的基准手型 `low` / `high` | 这是"演奏手型"，属于表演设计，要在面板里摆好手再采；没采导出的 `.accordion` 里 `hands` 是空的 |
+| `H_L` / `H_R` 的演奏手位 | 接线后手停在角色 rest 位置（米提亚是 T-pose，左手离左键区 20 cm 且在身后），要不要摆到琴上、怎么摆，是作者的决定 |
+| `hand_back` 摆到手背 | 位置决定背带贴在手背的哪一点，属于摆位；摆好再用 `wire_bellows_belt.py` 绑 Hook（绑定本身脚本能做） |
+
+### F. 量纲提醒（这条几乎每次都会被绊一下）
+
+这些脚本打印的 `*_m` / `0.000133 m` 用的是 **Blender 单位**，不会替你乘 `unit_scale`。
+米提亚这份文件 `unit_scale = 0.01`，所以 `0.000133` 是 **1.3 µm**，不是 0.13 mm——
+`rig_upper.py` 的 duty 项拿 1e-4 当米来卡，就会把这种文件误报成超差（本例正是这样，进度块里那条 FAIL 是假警报）。
+判断标准：**超过 0.01 单位（0.1 mm）才需要看，超过 0.1 单位（1 mm）才是真问题**。
 
 ## 命令
 
@@ -570,6 +730,19 @@ A：不要。它们是键区骨骼跟随器，目标取决于使用者自己的�
 A：模块只有在骨骼已保存乐器属性时才建 `lb*/kbd_*/rb*` 记录器。先跑一次安装得到控件，
 在面板保存设置后再点一次「设置所有对象」；重复 setup 不会重置已摆好的记录器，也不会重复建约束。
 
+**Q：手风琴的左手背带不跟手**
+A：按顺序查三处——① 背带曲线的父级是不是键区跟随器 `left_bone_<后缀>`（不是人物骨骼）；
+② 曲线上有没有 Hook 修改器指向 `hand_back_<后缀>`；③ 钩子的 `vertex_indices` 是不是空的
+（空 = 一个控制点都没绑，等于没钩，这是最常见的）。再确认 `hand_back` 挂在 `H_L` 下、被拖到了手背。
+三层都在，拖 `H_L` 时 `left_belt` 顶点才会动；这跟 `hand_back` 自己有没有被拖走是两件事。
+绑定点用 `scripts/wire_bellows_belt.py` 补（无头可用）；它只绑整条曲线，靠衰减半径压住远端。
+
+**Q：`hand_back` 为什么跑到离手掌很远的地方**
+A：模块在旧版里用 `bpy.ops.object.empty_add` 建空物体时没给位置，Blender 会把它建在 **3D 光标**上；
+随后挂到 `H_L` 下又不改本地坐标，于是"光标位置 + 手掌位置"叠了一份，看起来掉到脚底。
+现在建空物体一律显式落在原点，`hand_back` 第一次挂到手掌时还会把本地 transform 归零
+（parent inverse 也是单位阵）。已经中招的文件：把 `hand_back` 的本地位置清成 0（或重跑 setup 前先删掉它）再拖到手背。
+
 **Q：古筝整体移动/缩放后膝盖朝向不对**
 A：古筝的脚极向量 `F_L_pole/F_R_pole` 没有父级，不跟 `ZD_Mia` 根走。整体挪人/缩放时要么手动挪 pole，
 要么先把它们挂到合适父级；静置演奏不受影响。
@@ -715,17 +888,59 @@ A：不要。脚本默认另存；原始 rig 文件留着做对照和回退。
 老文件的修法（已经导过 Unreal 的那批）：`Alt+P` 保持变换摘下 → `Ctrl+P` 不带 inverse 挂回 →
 **重录全部基准姿势** → 重新导出。只改父级不重录，旧基准里仍然是世界值。
 
+### 手风琴 + 头部链（米提亚，2026-12-05）
+
+第一份**带真实手风琴资产**的手风琴安装（之前的 `米娅-星彩_手风琴.blend` 只有控件、没有琴）。
+输入：`米提亚_手风琴.blend`——两套骨架（`米提亚_arm` 783 骨 + `accordion` 48 骨）、28 个 test 控件、
+`unit_scale = 0.01`；对照文件 `瓦列里.blend`（一套骨架 859 骨、按钮式右手、作者已摆好演奏手位）。
+
+| 阶段 | 做了什么 | 结果 |
+|---|---|---|
+| 上半身 / 头部链 | `rig_upper.py`：链 `首 → 上半身2`（`上半身1` 未分类就停，只 2 节）、`pole_angle` 90° | 8/9 项自检过；duty 项报 0.000133（假警报：单位是 cm，实为 1.3 µm） |
+| 并骨架 | 48 骨 + 33 条约束复制进 `米提亚_arm`；`left/right` → `left_bone/right_bone` 含顶点组 | 831 骨；5 个网格逐顶点最大 0.00016 单位（1.6 µm） |
+| 装控件 | 先写键盘布局的乐器属性，再 `--instrument bellows_pulse` | `controller_root` 跟 `上半身2` 误差 0；28 项映射；约束替换 32 处 |
+| 对齐 / 验收 | 对齐 + rest 网格 + 动作等价 + 极向量 | 0.0000162 单位（0.16 µm）／0.000083 单位（0.83 µm）／0.00102 单位（10 µm）、0°；6 条极向量 0° |
+| 接线 | 跟随器 + 手掌写回 + 键区网格改挂 + 枢轴替换 + 记录器 | 人物网格 0.000016 单位；风箱骨 8 处引用改指新枢轴；旧枢轴删除 |
+| 模块自检 | `config.check_all_objects` + `io.export_accordion` | 控制器 47/47；导出 `keyboard` 配置、11 个记录器、10 个极向量、4 个脚控件 |
+
+功能探针（单位 = cm）：枢轴各外移 6 → 风箱包围盒 +12.0、键区骨位移 6.000、键盘相对键区骨 17.604→17.605；
+拖 `H_L` 上移 5 → `左手首` 位移 5.0001；拖头部控制器侧移 6 → `首` 4.44、风箱跟着胸骨走且手相对键区骨不变。
+
+两个已知现象（不是接线错误）：
+
+1. **头部控制器往上拖几乎不动**：链朝前弯、极向量在正前方，`Header_Control` 上移 8 只把颈尾抬 0.28。
+   抬头请**旋转**控制器（头骨复制旋转），前后/侧向/低头都正常（`前伸 15%` 颈尾差 0.0006、`低头 12%` 差 0.00005）。
+2. **`check_all_objects` 会把记录器名字打成元组**（`('kbd_lowest_near', 'right_bone', (0,0,0))_mitiya`），
+   于是报「记录器 0/11」。这是模块里那一处没解包元组的小 bug，记录器本身是齐的、导出也正常；
+   看到这条别去重建对象。
+
+背带这一环当天的实测（对照瓦列里）：
+
+- 米提亚资产的背带曲线 `left_curve` 原本**没有 Hook**，`hand_back_mitiya` 又被 3D 光标问题甩到了脚底
+  （本地坐标等于左键区跟随器的创建位置，世界 z = −21.88），所以看起来"背带完全不跟手"。
+- 瓦列里的钩子绑定在中间控制点上（`vertex_indices = [3,4,5]`）；拖 `hand_back` 5 单位，
+  `left_belt` 顶点最大位移 2.44、1264 个顶点动；把钩子 `show_viewport` 关掉，同一个动作位移 0。
+- 绑定能无头做，但**必须进编辑模式**：物体模式下调 `hook_add_selob`，poll 一律 False；
+  进编辑模式 `curve.select_all(SELECT)` 后再调，后台直接成功，`vertex_indices` 写成 `[0..8]`（整条曲线）。
+- 米提亚实测（`wire_bellows_belt.py`，衰减半径 8.59）：拖手掌 5 单位 → `left_belt` 最大位移 4.46、
+  115 个顶点动，背带根部 10 个顶点最大只有 0.026；重复跑只保留一个 Hook。
+
+
 ### 乐器的特殊点
 
 - **吉他**：模块不生成脚控件，适配器用 `fallback_controls` 在 `F_L_test/F_R_test/FP_L_test/FP_R_test`
   原位补 `F_L/F_R/FP_L/FP_R` 空物体，腿 IK 目标改指这些控件；`controller_root_offset` 保留。
   `--variant finger_style|electric|bass` 会切换 `Instruments` 枚举，不再静默忽略。
   fallback 挂在 `FD_<名字>` 演奏者根、`Controllers_<名字>` 集合，`F_*` 显示 CUBE、`FP_*` 显示 CIRCLE。
-- **手风琴**：setup 已建目标留空的 Copy Location/Copy Rotation，安装时填目标；`left_bone/right_bone`
-  的目标保持为空（由使用者按自己的键区骨骼接），不要误接。
-  注意：模块只在骨骼已保存乐器属性时才建键区记录器；本次输入没有属性，所以只有控件。
-  要进引擎，需在面板保存一次设置再点一次「设置所有对象」（可重复跑，约束按类型去重，记录器不重置位置）。
-  另外，给 `left_bone` 接目标会让手掌整体位移（只读实验实测 1.141 m），接线后必须重摆手。
+- **手风琴**：**先并骨架再装控件**，完整步骤见上面「手风琴（BellowsPulse）：比别的乐器多三件事」。
+  setup 已建目标留空的 Copy Location/Copy Rotation，安装时只填 `H_*` / `HP_*` / 枢轴 / `left_bone` 这一批的通用项；
+  `left_bone/right_bone` 的目标**故意留空**（往哪个键区骨骼接是资产的事）。
+  注意：模块只在骨骼已保存乐器属性时才建键区记录器；先写设置再 setup，否则只有控件。
+  另外，给 `left_bone` 接上目标会让手掌整体位移（实测 1.141 m / 本例 80 cm），**接线后必须把
+  `H_L/H_R/HP_L/HP_R` 的世界矩阵写回去**，光接不写手就飞了。
+  左手背带靠 `hand_back` + 曲线上的 Hook 跟着手走（见上面「左手背带怎么被控制」），
+  绑 Hook 用 `scripts/wire_bellows_belt.py`（无头可跑）；`hand_back` 的位置由作者拖到手背，
+  模块只保证它建在手掌原点、父级是 `H_L`、parent inverse 是单位阵。
 - **架子鼓**：`Middle_Hand` 是双手中点（位置由动画关键帧提供），`Look_At` 挂在它下面，
   `Head_Control` 用 TrackTo 看向 `Look_At`，`Middle_Hand` 上还有一条 -Z 轴指向
   `controller_root` 的 Damped Track。模块还有 `stick_L/R` 等非 28 项控件；
@@ -764,6 +979,7 @@ A：不要。脚本默认另存；原始 rig 文件留着做对照和回退。
 | `scripts/install_instrument_controls.py` | 初始化 + setup + controller_root 对齐 + 控件对齐 + 替换 + 上半身/头部链 + 验收 + 删 test + 另存；`--head-chain-only` 只重搭头链 |
 | `scripts/head_chain.py` | 上半身 / 头部链：认躯干骨、摆控件、连关节、颈上 IK、头骨复制旋转、标定 `pole_angle`、自检探针 |
 | `scripts/verify_instrument_controls.py` | 独立验收：controller_root 跟随、控件齐全、无 test 残留、极向量、动作响应、rest 网格对照、**父子关系（parent inverse 必须为单位阵）**、上半身 / 头部链 |
+| `scripts/wire_bellows_belt.py` | 手风琴左手背带：把手背曲线 Hook 到 `hand_back`（编辑模式绑定，无头可用），设 SMOOTH / 衰减半径，`--verify` 拖手掌量跟随位移 |
 | `adapters/key_ripple.py` / `beat_bloom.py` / `fret_dance.py` / `bellows_pulse.py` / `zheng_drift.py` | 各乐器的 test→实际映射、controller_root 规则、head_chain 声明、动作样本、fallback 控件 |
 
 两个入口脚本都支持 `--help`（`head_chain.py` 是被它们 import 的模块，没有命令行）；

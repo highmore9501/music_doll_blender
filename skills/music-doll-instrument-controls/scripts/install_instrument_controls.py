@@ -839,8 +839,11 @@ def replace_all_references(test_objects, actual_objects):
 
 
 def find_remaining_test_references(test_objects):
-    test_names = {obj.name for obj in bpy.data.objects
-                  if obj.name.endswith("_test")}
+    # 只看"这一轮真的要删的那批 test 控件"：rig 阶段留下的头部链控件
+    # （Head_Control_test / Look_At_test）对没有 head_chain 的乐器是正常存在的，
+    # 它们不会被删，照着引用它们不算没换干净。
+    test_names = {obj.name for obj in (test_objects or {}).values()
+                  if obj is not None}
     remaining = []
 
     def collect(obj, where, attribute, target):
