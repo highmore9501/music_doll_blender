@@ -56,7 +56,7 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 |---|---|---|
 | 0 | 导入导出包（fbx + 贴图 + manifest / rig.json） | `import_fbx.py` |
 | 1 | 填两个骨骼引用、加载乐器配置 | `assemble_performer.py` |
-| 2 | 从两个骨骼网格各生成一套 Control Rig | `assemble_performer.py` |
+| 2 | 从两个骨骼网格各生成一套 Control Rig（运行时资产） | `assemble_performer.py` |
 | 3 | 把两组骨骼加进序列、绑上 Control Rig 轨道 | `bind_in_sequencer.py` |
 | 4 | 在插件里选中 `<前缀>_<角色名>` 实例 | 按 label 找 actor |
 | 5–6 | 初始化演奏者控件、乐器控件、映射变量 | `setup_control_rig.py` |
@@ -116,6 +116,9 @@ Unreal 侧两个硬细节：离线求值用 `execute("Forwards Solve")`（`"Upda
 
 - 子物体用 `SNAP_TO_TARGET` attach 后再把相对变换压成 0/0/1；`KEEP_RELATIVE` 保留的是相对变换，
   新 spawn 的 actor 相对变换等于世界坐标，会用成偏出去一公里。
+- **rig 只建运行时资产**：UE 5.8 起用 `ControlRigAssetFactory`（`ControlRigRuntimeAsset`），
+  不要用 `ControlRigBlueprintFactory` 建老蓝图；同一个乐手两套 rig 会让人分不清谁在驱动。老蓝图转换见
+  [references/workflow.md](references/workflow.md) 第 1–2 节，**换序列里的 rig 要换轨道实例，只改 section 引用存盘会弹回去**。
 - 乐器配置属性 ≠ 已加载，要真的调 `Load…Config`，否则后面报「先加载配置」。
 - 映射表看 `rig.json`，不看别的乐手；`controller_root` 不进表。
 - 绕开工具集入口自己加蓝图变量，要自己补 `compile_blueprint`；控件增删改必须 `save_asset`

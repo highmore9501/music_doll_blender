@@ -312,8 +312,9 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
 2. **骨名读不到**：`Skeleton.bone_tree` 里 `BoneNode.name` 在 Python 里是 protected，
    `get_editor_property("name")` 会报 property is protected，`to_dict()` 是空字典。
    走 ControlRig：`ctrl_rig.get_editor_property("hierarchy").get_bones()`，每根骨再 `get_first_parent()`。
-   没有 ControlRig 的角色，可以临时用 `ControlRigBlueprintFactory.create_control_rig_from_skeletal_mesh`
-   生成一个只为读骨名（会落一个资产，读完删掉）；这条我们没实测过，第一次用请自己确认。
+   没有 ControlRig 的角色，可以临时用 `ControlRigAssetFactory.create_control_rig_from_skeletal_mesh_or_skeleton`
+   生成一个只为读骨名（会落一个运行时资产，读完删掉；别用 `ControlRigBlueprintFactory`，那会留一份老蓝图）；
+   这条我们没实测过，第一次用请自己确认。
 3. **`add_retarget_chain` 不校验连通性、也不校验骨名**：给一对没有祖孙关系的骨，它照样返回链名，
    读回来也是你写的那两个名字，但链是断的；骨名根本不存在时链压根不建，同样不报错。
    建完必须 `len(get_retarget_chains())` 对数量，并用父级验证每对起止骨。

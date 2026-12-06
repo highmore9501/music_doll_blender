@@ -241,21 +241,26 @@ phase("config_state", {
 })
 
 
-# ---- 2 生成两套 Control Rig 资产 ----
+# ---- 2 生成两套 Control Rig 资产（UE 5.8 起一律用运行时资产，不建老蓝图） ----
 def ensure_rig(asset_path, mesh_asset_path):
     if not library.does_asset_exist(asset_path):
         mesh = library.load_asset(mesh_asset_path)
-        rig = unreal.ControlRigBlueprintFactory.create_control_rig_from_skeletal_mesh_or_skeleton(mesh)
+        rig = unreal.ControlRigAssetFactory.create_control_rig_from_skeletal_mesh_or_skeleton(mesh)
         if rig is None:
             return {"error": "create_control_rig failed"}
-        library.rename_asset(rig.get_path_name().split(".")[0], asset_path)
+        created_path = rig.get_path_name().split(".")[0]
+        if created_path != asset_path:
+            library.rename_asset(created_path, asset_path)
         library.save_asset(asset_path)
     rig = library.load_asset(asset_path)
-    return {
-        "path": rig.get_path_name(),
-        "class": rig.get_class().get_name(),
-        "generated_class": rig.get_control_rig_class().get_path_name() if rig.get_control_rig_class() else None,
-    }
+    info = {"path": rig.get_path_name(), "class": rig.get_class().get_name()}
+    try:
+        control_rig_class = rig.get_control_rig_class()
+        info["generated_class"] = control_rig_class.get_path_name() if control_rig_class else None
+    except Exception:
+        # 运行时资产没有生成类，实例是普通 ControlRig
+        info["generated_class"] = None
+    return info
 
 
 phase("performer_rig", ensure_rig(PERFORMER_RIG, asset_path_for(body_file)))

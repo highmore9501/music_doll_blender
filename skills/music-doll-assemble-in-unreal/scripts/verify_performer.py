@@ -14,6 +14,15 @@ import re
 
 import unreal
 
+
+def rig_models(rig):
+    getter = getattr(rig, "get_all_models", None)
+    if getter is not None:
+        return getter()
+    return rig.get_editor_asset().get_all_models()
+
+
+
 # ============================== CONFIG ==============================
 # 标签前缀 = 乐器缩写（BB_ 只用于架子鼓；手风琴 BP_、钢琴 KR_、弦乐 SF_、吉他 FD_、古筝 ZD_、竖琴 HG_、吹管 WR_、歌手 S_）
 PERFORMER_LABEL = "BB_米娅"
@@ -101,7 +110,7 @@ def rig_profile(path, label):
         counts[name] = counts.get(name, 0) + 1
     bones = {str(key.name) for key in keys if key.type == unreal.RigElementType.BONE}
     leftover = {}
-    for model in rig.get_all_models():
+    for model in rig_models(rig):
         for node in model.get_nodes():
             for pin in node.get_pins():
                 try:

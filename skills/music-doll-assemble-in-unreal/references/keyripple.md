@@ -42,15 +42,17 @@ library.save_loaded_asset(body)
 ## 3. 两套 rig
 
 ```python
-rig = unreal.ControlRigBlueprintFactory.create_control_rig_from_skeletal_mesh_or_skeleton(mesh)
+rig = unreal.ControlRigAssetFactory.create_control_rig_from_skeletal_mesh_or_skeleton(mesh)
 created_path = rig.get_path_name().split(".")[0]
 library.rename_asset(created_path, target_path)
 ```
 
-- 身体：`/Game/MyCharacters/<角色>/<角色>_CtrlRig`
-- 琴键：`/Game/MusicInstructment/<角色>_piano/<角色>_Keys_CtrlRig`
+- 身体：`/Game/MyCharacters/<角色>/<角色>_CtrlRig_Asset`
+- 琴键：`/Game/MusicInstructment/<角色>_piano/<角色>_Keys_CtrlRig_Asset`
 
-创建完立刻保存。5.8 的工厂产出老的 `ControlRigBlueprint`，和工程里现有乐手一致，图表复制才走得通。
+创建完立刻保存。**5.8 起只建运行时资产**（`ControlRigRuntimeAsset`）：`ControlRigBlueprintFactory` 返回的是老蓝图，
+同一个乐手会留下两套 rig，之后换序列引用还会被轨道实例弹回去。已有老蓝图要转、序列要换引用的做法见
+`workflow.md` 第 1–2 节。
 
 ## 4. 演员与配置
 

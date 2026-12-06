@@ -25,10 +25,30 @@
 - **路径惯例**：作者机器上数据文件在 `H:/beat_bloom_rust/asset/...`。换一台没有同样盘符的机器时，
   先把文件拷过去、用本机绝对路径加载，加载完再把属性改回惯例路径——数据已经在 Actor 里序列化了，
   属性只当注释用。
-- **rig 资产命名**：跟已有个乐手对齐，人物 `..._Drummer_CtrlRig`、乐器 `..._DrumKit_CtrlRig`。
-  生成方式：`unreal.ControlRigBlueprintFactory.create_control_rig_from_skeletal_mesh_or_skeleton(mesh)`，
-  再 `rename_asset` 到目标路径。
-- 5.8 的工厂产出的是老的 `ControlRigBlueprint`（不是新的 runtime asset），与工程里现有乐手一致，图表复制才走得通。
+- **rig 资产命名**：跟已有个乐手对齐，人物 `..._Drummer_CtrlRig_Asset`、乐器 `..._DrumKit_CtrlRig_Asset`。
+- **只建运行时资产**：UE 5.8 起 Control Rig 的正确类型是 `ControlRigRuntimeAsset`，`ControlRigBlueprint` 只是给老内容
+  留的兼容类型。生成用 `unreal.ControlRigAssetFactory.create_control_rig_from_skeletal_mesh_or_skeleton(mesh)`
+  （返回运行时资产；`create_new_control_rig_asset(package_path)` 是不挂网格那种），再 `rename_asset` 到目标路径。
+  **别再用 `ControlRigBlueprintFactory`**——它返回老蓝图，同一个乐手会留下两套 rig，之后序列里到底哪套在驱动说不清。
+- **老蓝图转运行时资产**：`unreal.ControlRigBlueprintLibrary.create_control_rig_asset_from_blueprint(bp)`，
+  新资产默认叫 `<原名>_Asset`。转完要核对：两者的层级签名（骨骼 / 控件 / 曲线数量与控件名）一致，
+  `generate_python_commands()` 的 sha1 也一致，才算真转过去；不一致就以蓝图为准重转。
+  （实测：米提亚 body 上一版转出来的资产与蓝图不一致，删掉重转后才相等。）
+- **序列里的引用是轨道实例给的，不是 section 属性**：`UMovieSceneControlRigParameterSection::SetControlRig` 里
+  `ControlRigAssetReference = ControlRig->GetAssetReference()`，所以直接改 section 的 `control_rig_asset_reference`
+  再存盘，会被轨道那个 ControlRig 实例写回去（看起来改成功、重开又变回老蓝图）。换资产必须换实例：
+
+  ```python
+  reference.import_text('(BlueprintRigClass=None,ControlRigAsset="%s.%s")' % (asset_path, asset_name))
+  component = unreal.new_object(unreal.ControlRigComponent, track)
+  component.set_control_rig_asset_reference(reference)
+  rig = component.get_control_rig()
+  unreal.ControlRigSequencerLibrary.replace_control_rig(track, rig)   # 内部 ReplaceControlRig + SetControlRig
+  component.rename("RigInstanceHelper")
+  ```
+
+  运行时资产的实例是普通 `ControlRig`（没有生成类），实例名看起来只是 `ControlRig_0`，这是正常的。
+  换完存盘，**换一次编辑器再读**才算验证过：同一个会话里读到的还是内存里的对象。
 
 ## 3. Sequencer：一切初始化都从这里反查 rig
 
@@ -104,6 +124,12 @@ assembly.sync_bone_control_mapping(actor)         # 同步 15/15 才算成
 text = source.get_controller().export_nodes_to_text(node_names, True)     # 整张图导出
 target.get_controller().import_nodes_from_text(text, True)                # 整段导入
 ```
+
+**运行时资产没有 `get_controller()` / `get_default_model()` / `compile_blueprint`**——这几个是蓝图接口。
+对 `ControlRigRuntimeAsset` 要经由编辑资产：`rig.get_editor_asset().get_controller()`、`.get_default_model()`、
+`.get_hierarchy()`，改完用 `.recompile_vm()` 提交（蓝图才走 `BlueprintEditorLibrary.compile_blueprint`，
+而且编译完要 `save_asset`）。`build_control_rig.py` 里的 `rig_controller()` / `rig_model()` / `rig_hierarchy()` /
+`commit_rig()` 就是这层适配，两个类型混着用也不会炸。
 
 **只换名字是不够的**——源乐手的链长、极向量、旋转权重会跟着抄过来，IK 解出来就是错的。
 `build_control_rig.py` 把过程拆成两步，第二步的判据全部来自 `rig.json`：

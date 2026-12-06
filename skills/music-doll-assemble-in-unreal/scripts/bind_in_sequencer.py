@@ -50,17 +50,41 @@ for label, rig_path in ((BODY_LABEL, PERFORMER_RIG), (KIT_LABEL, KIT_RIG)):
         continue
 
     rig = library.load_asset(rig_path)
-    rig_class = rig.get_control_rig_class() if rig else None
     entry["rig"] = rig.get_path_name() if rig else None
-    if rig_class is None:
-        entry["error"] = "rig 没有 generated class（资产没编译过？）"
+    if rig is None:
+        entry["error"] = "rig 资产不存在"
         results[label] = entry
         continue
+
+    # 运行时资产没有生成类，轨道只能先按 ControlRig 基类建，再把实例换成这个资产
+    rig_class = None
+    try:
+        rig_class = rig.get_control_rig_class()
+    except Exception:
+        rig_class = None
+    if rig_class is None:
+        rig_class = unreal.ControlRig
 
     # 注意参数顺序：world, level_sequence, control_rig_class, binding
     track = unreal.ControlRigSequencerLibrary.find_or_create_control_rig_track(
         world, sequence, rig_class, binding)
     entry["track"] = str(track.get_display_name()) if track else None
+
+    if track is not None:
+        sections = track.get_sections()
+        if sections:
+            reference = sections[0].get_editor_property("control_rig_asset_reference")
+            reference.import_text('(BlueprintRigClass=None,ControlRigAsset="%s.%s")' % (
+                rig_path, rig_path.rsplit("/", 1)[1]))
+            component = unreal.new_object(unreal.ControlRigComponent, track)
+            component.set_control_rig_asset_reference(reference)
+            instance = component.get_control_rig()
+            if instance is not None:
+                entry["replaced"] = bool(
+                    unreal.ControlRigSequencerLibrary.replace_control_rig(track, instance))
+            component.rename("RigInstanceHelper")
+            entry["reference"] = sections[0].get_editor_property(
+                "control_rig_asset_reference").export_text()
     results[label] = entry
 
 report["results"] = results

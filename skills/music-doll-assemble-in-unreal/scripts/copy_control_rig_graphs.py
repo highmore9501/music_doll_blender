@@ -13,6 +13,15 @@ import re
 
 import unreal
 
+
+def rig_models(rig):
+    getter = getattr(rig, "get_all_models", None)
+    if getter is not None:
+        return getter()
+    return rig.get_editor_asset().get_all_models()
+
+
+
 # ============================== CONFIG ==============================
 MODE = "import"          # "import" | "patch"
 
@@ -101,7 +110,7 @@ elif MODE == "patch":
         root_controller = rig.get_controller()
         changed = {}
         failed = []
-        for model in rig.get_all_models():
+        for model in rig_models(rig):
             try:
                 controller = root_controller.get_controller_for_graph(model)
             except Exception as error:
@@ -175,7 +184,7 @@ elif MODE == "patch":
 
     # 复核：还有没有指向不存在骨头的引用
     leftovers = {}
-    for model in rig.get_all_models():
+    for model in rig_models(rig):
         for node in model.get_nodes():
             for pin in walk_pins(node.get_pins()):
                 try:

@@ -156,24 +156,65 @@ def copy_graph(source_path, target_path, label):
     if source is None or target is None:
         entry["error"] = "资产缺失"
         return entry
-    controller = source.get_controller()
-    nodes = source.get_default_model().get_nodes()
+    controller = rig_controller(source)
+    nodes = rig_model(source).get_nodes()
     text = controller.export_nodes_to_text([str(node.get_name()) for node in nodes], True)
-    imported = target.get_controller().import_nodes_from_text(text, True)
-    unreal.BlueprintEditorLibrary.compile_blueprint(target)
+    imported = rig_controller(target).import_nodes_from_text(text, True)
+    commit_rig(target)
     library.save_asset(target_path)
     entry["imported"] = len(imported or [])
-    entry["nodes"] = len(target.get_default_model().get_nodes())
+    entry["nodes"] = len(rig_model(target).get_nodes())
     return entry
 
 
+def rig_controller(rig):
+    """蓝图取 get_controller()；运行时资产（ControlRigRuntimeAsset）没有这个方法，
+    要经由它的编辑资产拿 RigVM 控制器。"""
+    getter = getattr(rig, "get_controller", None)
+    if getter is not None:
+        try:
+            return getter()
+        except Exception:
+            pass
+    return rig.get_editor_asset().get_controller()
+
+
+def rig_model(rig):
+    getter = getattr(rig, "get_default_model", None)
+    if getter is not None:
+        return getter()
+    return rig.get_editor_asset().get_default_model()
+
+
+def rig_hierarchy(rig):
+    getter = getattr(rig, "get_hierarchy", None)
+    if getter is not None:
+        return getter()
+    return rig.get_editor_asset().get_hierarchy()
+
+
+def commit_rig(rig):
+    """蓝图要重编译；运行时资产走 RigVM 的 RecompileVM。"""
+    if getattr(rig, "get_controller", None) is not None:
+        unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+        return
+    rig.get_editor_asset().recompile_vm()
+
+
+def rig_models(rig):
+    getter = getattr(rig, "get_all_models", None)
+    if getter is not None:
+        return getter()
+    return rig.get_editor_asset().get_all_models()
+
+
 def target_bones(rig):
-    return {str(item.name) for item in rig.get_hierarchy().get_all_keys()
+    return {str(item.name) for item in rig_hierarchy(rig).get_all_keys()
             if item.type == unreal.RigElementType.BONE}
 
 
 def target_controls(rig):
-    return {str(item.name) for item in rig.get_hierarchy().get_all_keys()
+    return {str(item.name) for item in rig_hierarchy(rig).get_all_keys()
             if item.type == unreal.RigElementType.CONTROL}
 
 
@@ -198,10 +239,10 @@ def translate_bone_name(bone_name, bones):
 def patch_bone_refs(rig, label):
     bones = target_bones(rig)
     controls = target_controls(rig)
-    controller = rig.get_controller()
+    controller = rig_controller(rig)
     changed = {}
     unresolved = {}
-    for model in rig.get_all_models():
+    for model in rig_models(rig):
         for node in model.get_nodes():
             for pin in walk_pins(node.get_pins()):
                 try:
@@ -231,7 +272,7 @@ def patch_bone_refs(rig, label):
                 elif kind == "Control" and name not in controls:
                     unresolved.setdefault("control:" + name, 0)
                     unresolved["control:" + name] += 1
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     library.save_asset(rig.get_path_name().split(".")[0])
     return {"label": label, "changed": changed, "unresolved": unresolved}
 
@@ -240,8 +281,8 @@ def patch_bone_refs(rig, label):
 # 2. 去掉目标没有对应物的节点（鼓槌骨：别的乐手有 stick_L/R 骨，米娅没有）
 # ---------------------------------------------------------------------------
 def remove_nodes_for_missing_bones(rig, missing_bones):
-    controller = rig.get_controller()
-    model = rig.get_default_model()
+    controller = rig_controller(rig)
+    model = rig_model(rig)
     removed = []
     feeder_control_names = set()
     for node in list(model.get_nodes()):
@@ -287,7 +328,7 @@ def remove_nodes_for_missing_bones(rig, missing_bones):
             except Exception as error:
                 removed.append(str(node.get_name()) + " ERR:" + str(error)[:100])
             break
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     return {"removed": removed}
 
 
@@ -295,8 +336,8 @@ def remove_nodes_for_missing_bones(rig, missing_bones):
 # 3. IK：按 rig.json 的链，校正折叠节点里的骨骼清单
 # ---------------------------------------------------------------------------
 def reconcile_ik(rig, spec):
-    controller = rig.get_controller()
-    model = rig.get_default_model()
+    controller = rig_controller(rig)
+    model = rig_model(rig)
     edges = node_links(model)
     performer = spec.get("performer", {}).get("name")
     by_control = {}
@@ -371,14 +412,14 @@ def reconcile_ik(rig, spec):
             results.append({"node": str(node.get_name()), "title": title,
                             "control": control_name, "end_bone": end_bone,
                             "chain_length": chain_length})
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     return {"ik": results}
 
 
 def remove_orphan_collapse_nodes(rig):
     """链清单已经写到 Items 引脚上了，折叠节点（和它内部的常量）就没有用处了。"""
-    controller = rig.get_controller()
-    model = rig.get_default_model()
+    controller = rig_controller(rig)
+    model = rig_model(rig)
     removed = []
     for node in list(model.get_nodes()):
         try:
@@ -401,7 +442,7 @@ def remove_orphan_collapse_nodes(rig):
             removed.append(str(node.get_name()))
         except Exception as error:
             removed.append(str(node.get_name()) + " ERR:" + str(error)[:100])
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     return {"removed": removed}
 
 
@@ -434,8 +475,8 @@ def rewire_copy_rotations(rig):
     add_link 会顶掉同一根引脚的旧出边，所以补节点时很容易把原有的一段切断：
     这里先按语义重新排好（腿 IK 在前、复制旋转在后），再逐段接回去。
     """
-    controller = rig.get_controller()
-    model = rig.get_default_model()
+    controller = rig_controller(rig)
+    model = rig_model(rig)
     links = []
     for link in model.get_links():
         try:
@@ -515,12 +556,12 @@ def rewire_copy_rotations(rig):
                 controller.add_link(sequence_pin, entry + ".ExecutePin")
             except Exception:
                 pass
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     return {"ordered": ordered, "entry": entry}
 
 
 def verify_copy_chain(rig):
-    model = rig.get_default_model()
+    model = rig_model(rig)
     links = {}
     for link in model.get_links():
         try:
@@ -549,7 +590,7 @@ def float_channel_key_list(rig, reference_rig_path):
     reference = library.load_asset(reference_rig_path)
     value = None
     if reference is not None:
-        for node in reference.get_default_model().get_nodes():
+        for node in rig_model(reference).get_nodes():
             if str(node.get_name()) != "ItemArray":
                 continue
             for pin in node.get_pins():
@@ -564,8 +605,8 @@ def float_channel_key_list(rig, reference_rig_path):
 
 
 def fix_float_channels(rig, reference_rig_path):
-    controller = rig.get_controller()
-    model = rig.get_default_model()
+    controller = rig_controller(rig)
+    model = rig_model(rig)
     value = float_channel_key_list(rig, reference_rig_path)
     if value is None:
         return {"error": "参考 rig 里没有通道清单"}
@@ -574,13 +615,13 @@ def fix_float_channels(rig, reference_rig_path):
         if str(node.get_name()) != "ItemArray":
             continue
         set_pin(node, "Value", value, controller, changed, "通道清单")
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     return {"value": value, "changes": changed}
 
 
 def reconcile_twist(rig, spec):
-    controller = rig.get_controller()
-    model = rig.get_default_model()
+    controller = rig_controller(rig)
+    model = rig_model(rig)
     specs = twist_specs(spec)
     by_owner = {item["owner_bone"]: item for item in specs}
 
@@ -607,7 +648,7 @@ def reconcile_twist(rig, spec):
                 removed.append({"node": str(node.get_name()), "target": owner,
                                 "error": str(error)[:160]})
         existing = [(node, owner) for node, owner in existing if owner in by_owner]
-        unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+        commit_rig(rig)
 
     patched = []
     for node, owner in existing:
@@ -667,7 +708,7 @@ def reconcile_twist(rig, spec):
         added.append({"target": item["owner_bone"], "node": str(new_node.get_name()),
                       "weight": round(item["weight"], 6)})
 
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     return {"patched": patched, "added": added, "removed": removed,
             "missing_count": len(missing)}
 
@@ -676,7 +717,7 @@ def reconcile_twist(rig, spec):
 # 5. 对账：Blender 的每条约束 ↔ 图里的节点
 # ---------------------------------------------------------------------------
 def verify_graph(rig, spec):
-    model = rig.get_default_model()
+    model = rig_model(rig)
     performer = spec.get("performer", {}).get("name")
     copy_nodes = {}
     ik_nodes = []
@@ -728,16 +769,16 @@ def fix_instrument_channels(rig, mode):
     """
     if mode == "keep":
         return {"skipped": True}
-    controls = [str(key.name) for key in rig.get_hierarchy().get_all_keys()
+    controls = [str(key.name) for key in rig_hierarchy(rig).get_all_keys()
                 if key.type == unreal.RigElementType.CONTROL]
     if mode == "beat":
         names = [name for name in controls if name.endswith("_beat")]
     else:
         names = [name for name in controls if name not in ("violin_root", "drumkit_root", "piano_key_root")]
     value = "(" + ",".join(element_key("Control", name) for name in names) + ")"
-    controller = rig.get_controller()
+    controller = rig_controller(rig)
     changed = 0
-    for node in rig.get_default_model().get_nodes():
+    for node in rig_model(rig).get_nodes():
         if str(node.get_node_title()) != KIT_CHANNEL_PIN_TITLE:
             continue
         for pin in node.get_pins():
@@ -745,7 +786,7 @@ def fix_instrument_channels(rig, mode):
                 continue
             controller.set_pin_default_value(str(pin.get_pin_path()), value)
             changed += 1
-    unreal.BlueprintEditorLibrary.compile_blueprint(rig)
+    commit_rig(rig)
     return {"mode": mode, "channels": names, "changed": changed}
 
 
@@ -769,7 +810,7 @@ def main():
         step("reconcile_twist", reconcile_twist(performer_rig, spec))
         step("rewire_copy_rotations", rewire_copy_rotations(performer_rig))
         step("copy_chain", verify_copy_chain(performer_rig))
-        unreal.BlueprintEditorLibrary.compile_blueprint(performer_rig)
+        commit_rig(performer_rig)
         step("verify_performer", verify_graph(performer_rig, spec))
         step("saved_performer", bool(library.save_asset(TARGET_PERFORMER_RIG)))
 
