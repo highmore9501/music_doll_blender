@@ -11,6 +11,7 @@ import bpy  # type: ignore
 from ..common import animation_utils
 from ..common import performer_utils
 from ..common import object_utils
+from ..common import activity_visibility
 
 
 # ── 数据类型 ──────────────────────────────────────────────────
@@ -289,6 +290,7 @@ def generate_animation_from_wind_rise(
     suffix: str,
     lip_mesh: Optional[bpy.types.Object],
     instrument_mesh: Optional[bpy.types.Object],
+    write_activity_curve: bool = True,
 ) -> None:
     """从 .wind_rise 文件生成完整动画。"""
     print(f"\n{'='*60}")
@@ -317,5 +319,7 @@ def generate_animation_from_wind_rise(
 
     print("\n写入活动曲线...")
     apply_activity_curve(anim_data.activity_curve, suffix)
+    activity_visibility.apply_from_manifest(
+        file_path, suffix, write_activity_curve)
 
     print("\n动画生成完成")

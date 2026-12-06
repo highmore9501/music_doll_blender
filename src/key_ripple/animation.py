@@ -21,6 +21,7 @@ import bpy  # type: ignore
 
 from ..common import animation_utils
 from ..common import performer_utils
+from ..common import activity_visibility
 
 get_or_create_fcurve = animation_utils.get_or_create_fcurve
 get_or_create_action = animation_utils.get_or_create_action
@@ -526,7 +527,8 @@ def generate_piano_key_animation(piano_key_animation_path: str,
 
 def make_animation_from_keyripple(keyripple_file_path: str,
                                   keyboard_obj_name: str = 'keyboard',
-                                  suffix: str = "") -> bool:
+                                  suffix: str = "",
+                                  write_activity_curve: bool = True) -> bool:
     """从.keyripple文件生成动画（成功返回 True）"""
     try:
         with open(keyripple_file_path, 'r') as f:
@@ -571,4 +573,6 @@ def make_animation_from_keyripple(keyripple_file_path: str,
         return False
 
     print(f"动画已成功从 {keyripple_file_path} 生成")
+    activity_visibility.apply_from_manifest(
+        keyripple_file_path, suffix, write_activity_curve)
     return True

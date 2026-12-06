@@ -32,6 +32,7 @@ from bpy.props import (  # type: ignore
     PointerProperty,
     StringProperty,
 )
+from ..common import ui_utils
 
 from ..common import ui_utils
 from ..common import performer_utils
@@ -623,7 +624,8 @@ class BELLOWS_PULSE_OT_generate_animation(Operator):
 
         try:
             result = generate_animation(
-                manifest_path, config, left_instrument, right_instrument)
+                manifest_path, config, left_instrument, right_instrument,
+                write_activity_curve=ui_utils.write_activity_curve_enabled(context))
         except Exception as error:
             self.report({'ERROR'}, T("生成动画失败: %s") % str(error))
             return {'CANCELLED'}
@@ -794,7 +796,7 @@ class BELLOWS_PULSE_PT_main_panel(Panel):
                      text=T("设置所有对象"), icon='OBJECT_DATA')
         row.operator("music_doll.bellows_pulse_check_status",
                      text=T("检查状态"), icon='CHECKMARK')
-        box.label(text=T("记录器按已保存的右手类型创建：键盘 4 + 左 3，或按钮 6 + 左 3；另加左右各一对按下 / 未按下位置"),
+        box.label(text=T("记录器按已保存的右手类型创建：键盘 4 + 左 3，或按钮 6 + 左 3 + 一对按下 / 未按下位置"),
                   icon='INFO')
         box.label(text=T("切换右手类型后请重新「设置所有对象」，另一套记录器会被删除"))
 
@@ -1021,8 +1023,10 @@ class BELLOWS_PULSE_PT_main_panel(Panel):
         props = getattr(context.scene, _PROPS_ATTR)
         box.prop(props, "animation_manifest_path",
                  text=T("产物清单 (.bellows)"))
-        box.operator("music_doll.bellows_pulse_generate_animation",
+        row = box.row(align=True)
+        row.operator("music_doll.bellows_pulse_generate_animation",
                      text=T("生成动画"), icon='PLAY')
+        ui_utils.draw_activity_curve_toggle(row, context)
 
         box.label(text=T("读清单里的手部 / 枢轴 / 按键形变三份文件；"
                          "写入前先清掉上一次的关键帧与 shape key 曲线"),

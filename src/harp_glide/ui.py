@@ -462,7 +462,9 @@ class HG_OT_generate_all_anim(Operator):
             self.report({"ERROR"}, T("请先选择有效的 .harpglide 报告文件"))
             return {"CANCELLED"}
         try:
-            generate_all_animations(report, _suffix(context))
+            generate_all_animations(
+                report, _suffix(context),
+                ui_utils.write_activity_curve_enabled(context))
             self.report({"INFO"}, T("全部动画生成完成"))
         except Exception as e:
             self.report({"ERROR"}, T("生成失败：%s") % str(e))
@@ -773,8 +775,10 @@ class HG_PT_main_panel(Panel):
         row = box.row(align=True)
         row.operator("harp_glide.generate_performer_anim", text=T("演奏者动画"))
         row.operator("harp_glide.generate_instrument_anim", text=T("乐器动画"))
-        box.operator("harp_glide.generate_all_anim",
+        row = box.row(align=True)
+        row.operator("harp_glide.generate_all_anim",
                      text=T("一键生成所有动画"), icon="PLAY")
+        ui_utils.draw_activity_curve_toggle(row, context)
 
 
 # ── 注册 / 注销 ───────────────────────────────────────────────

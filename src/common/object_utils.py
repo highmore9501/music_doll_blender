@@ -53,6 +53,10 @@ def create_or_update_object(obj_name: str, obj_type: str = "cube",
                             scale: float = 1.0):
     """创建或更新物体（幂等：已存在则复用并归位）。
 
+    新建时**一律落在世界原点**（空物体显式传 location=(0,0,0)）：``empty_add``
+    不传位置会落在 3D 光标上，光标不在原点时控件会带着光标坐标被创建；
+    这类控件随后还要按父级/骨骼摆位，起点不干净就会多出一份偏移。
+
     :param obj_name: 完整物体名（调用方负责加后缀）
     :param obj_type: "cube" / "cone" / "sphere" / "circle" / "axes" / "cone_empty" / "single_arrow"
     :param collection: 物体所属集合（可空）
@@ -80,20 +84,26 @@ def create_or_update_object(obj_name: str, obj_type: str = "cube",
             enter_editmode=False, align="WORLD",
             location=(0, 0, 0), scale=(0.01, 0.01, 0.01))
     elif obj_type == "sphere":
-        bpy.ops.object.empty_add(type="SPHERE", radius=0.01 * scale)
+        bpy.ops.object.empty_add(type="SPHERE", radius=0.01 * scale,
+                                 location=(0, 0, 0))
     elif obj_type == "circle":
         # 空环（IK 极向量/pole 用，半径放大以便拾取）
-        bpy.ops.object.empty_add(type="CIRCLE", radius=0.1 * scale)
+        bpy.ops.object.empty_add(type="CIRCLE", radius=0.1 * scale,
+                                 location=(0, 0, 0))
     elif obj_type == "axes":
         # 轴十字空物体（骨骼跟随器/标记用）：radius 就是显示尺寸
-        bpy.ops.object.empty_add(type="PLAIN_AXES", radius=scale)
+        bpy.ops.object.empty_add(type="PLAIN_AXES", radius=scale,
+                                 location=(0, 0, 0))
     elif obj_type == "cone_empty":
-        bpy.ops.object.empty_add(type="CONE", radius=0.01 * scale)
+        bpy.ops.object.empty_add(type="CONE", radius=0.01 * scale,
+                                 location=(0, 0, 0))
     elif obj_type == "single_arrow":
-        bpy.ops.object.empty_add(type="SINGLE_ARROW", radius=1.0 * scale)
+        bpy.ops.object.empty_add(type="SINGLE_ARROW", radius=1.0 * scale,
+                                 location=(0, 0, 0))
     else:
         # 未知类型回退到 sphere 空物体
-        bpy.ops.object.empty_add(type="SPHERE", radius=0.01 * scale)
+        bpy.ops.object.empty_add(type="SPHERE", radius=0.01 * scale,
+                                 location=(0, 0, 0))
 
     obj = bpy.context.active_object
     obj.name = obj_name

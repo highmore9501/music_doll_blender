@@ -22,7 +22,7 @@
     ├── H_L / H_R                    手掌
     │   ├── 五指 + ext（ext 的位置由 driver 取 2 × 手指）
     │   │   └── *_pole               IK 极向量
-    │   └── hand_back                （背带曲线的 Hook 目标，只在左手）
+    │   └── hand_back                （只在左手：背带曲线 Hook 的目标，作者拖到手背就位）
     ├── HP_L / HP_R                  手部 IK 枢轴（与手掌同级）
     └── 键区位置记录器                （记局部坐标）
 
@@ -88,15 +88,21 @@ HAND_BACK_DISPLAY_SIZE = 1.0
 # 父级是左右两个键区骨骼跟随器：键区整体移动时，记录器跟着键区走，
 # 记下来的**局部坐标**不用跟着改。
 #
-# 点数出处（大纲 §5）：
-#   右手键盘（`kbd_*`，钢琴式键区）4 点 = 最低白键近端 / 远端、最高白键、黑键高度；
+# 点数出处（大纲 §5），右手键盘就是钢琴那一套：
+#   右手键盘（`kbd_*`）4 点，都落在键的**顶面**上：
+#     kbd_lowest_near   最低那个白键的**近端**：靠演奏者、手指按下去的那一条边；
+#     kbd_lowest_far    同一个白键的**远端**：伸进琴体、键绕它转动的那一头；
+#     kbd_highest       最高白键的近端（与 kbd_lowest_near 一起定出白键线）；
+#     kbd_black_height  任意一颗黑键顶面（靠它自己的近端）上的一点：定黑键比白键高
+#                       多少、往里退多少。
+#   "近 / 远"说的是**离演奏者**：近端是手这一侧、键的前沿，远端是琴体里面、转轴那一头。
 #   右手按钮（`rb*`，巴扬键区）6 点 = 第 1/2/3 排各自的最低音 / 最高音；
 #   左手按钮（`lb*`）3 点 = 第 1 排最低音 / 最高音、最后一排最高音。
 #
-# 另外左右各有一对「按下 / 未按下」位置（`*_out` / `*_in`）：取**同一颗**按钮（或键）
-# 未按下时上表面的中心、以及按到底时同一个中心。它们不参与键区几何插值，只给 Rust 端
-# 算**按下方向与行程**（两点连线的方向 / 长度）——按钮往哪个方向走、走多深，只有这一对
-# 说得准，键区平面的法线顶替不了。换右手类型时这一对**不删**：两种键区都需要它。
+# 另外还有一对「按下 / 未按下」位置（`*_out` / `*_in`）：取**同一颗按钮**未按下时上表面
+# 的中心、以及按到底时同一个中心。它们不参与键区几何，只给 Rust 端算**按下方向与行程**
+# ——按钮往哪个方向走、走多深，只有这一对说得准，键区平面的法线顶替不了。
+# 键盘式的右手不需要这一对：键绕远端转动，方向和行程都能由上面四个点算出来。
 
 LEFT_RECORDERS = (
     ("lb1_low", "left_bone", (0.0, 0.0, 0.0)),
@@ -108,7 +114,7 @@ KEYBOARD_RECORDERS = (
     ("kbd_lowest_near", "right_bone", (0.0, 0.0, 0.0)),
     ("kbd_lowest_far", "right_bone", (0.0, -0.12, 0.0)),
     ("kbd_highest", "right_bone", (0.5, 0.0, 0.0)),
-    ("kbd_black_height", "right_bone", (0.0, 0.0, 0.02)),
+    ("kbd_black_height", "right_bone", (0.02, -0.05, 0.02)),
 )
 
 RIGHT_BUTTON_RECORDERS = (
@@ -141,12 +147,14 @@ def right_recorders_for_layout(layout: str):
 def recorders_for_layout(layout: str):
     """某个右手类型下**应该存在**的全部记录器。
 
-    左手 3 个 + 右侧对应的一组 + 左右各一对按下 / 未按下位置。
-    按下那一对与右手类型无关（键盘的键也有行程方向），所以永远在名单里。
+    左手 3 个 + 左键区一对按下 / 未按下（按钮的行程靠它量）；
+    右键区：按钮式再加 6 个排端点与一对按下 / 未按下；键盘式只有 4 个定位器——
+    键绕远端转动，按下方向与行程都由它们算出来，不需要再摆这一对。
     """
+    right_press = (PRESS_RECORDERS_RIGHT
+                   if layout == RIGHT_LAYOUT_BUTTONS else ())
     return (tuple(LEFT_RECORDERS) + tuple(PRESS_RECORDERS_LEFT)
-            + tuple(right_recorders_for_layout(layout))
-            + tuple(PRESS_RECORDERS_RIGHT))
+            + tuple(right_recorders_for_layout(layout)) + tuple(right_press))
 
 
 class BellowsConfig:
@@ -360,14 +368,20 @@ class BellowsConfig:
                     pole_obj.parent = ext_obj
                     pole_obj.location = (0.0, 0.0, 1.0)
 
-        # 左掌辅助：背带曲线的 Hook 目标（挂左掌下，跟手走）
+        # 左手手背：背带曲线 Hook 的目标（挂左掌下，跟手走）。
+        # 第一次挂到手掌时把本地 transform 归零（世界位置 = 手掌原点，parent inverse 为单位阵），
+        # 之后作者把它拖到手背就位；重复 Setup 不再重置它的位置。
         palm_left = self.obj("H_L")
         hand_back_obj = self.create_or_update_object(
             self.obj_name("hand_back"), "axes", left_hand_collection,
             scale=HAND_BACK_DISPLAY_SIZE)
         if hand_back_obj is not None and palm_left is not None \
                 and hand_back_obj.parent != palm_left:
+            first_attach = hand_back_obj.parent is None
             hand_back_obj.parent = palm_left
+            hand_back_obj.matrix_parent_inverse.identity()
+            if first_attach:
+                object_utils.zero_local_transform(hand_back_obj)
 
         # 双脚与脚部极向量（与屁股下面的 IK 配套，只摆姿势、不参与 Rust 端计算，
         # 位置/朝向随演奏者数据导出导入）
@@ -465,11 +479,12 @@ class BellowsConfig:
     def add_recorders(self, settings: dict) -> None:
         """按已保存的设置创建键区记录器，并删掉与当前设置不符的那一组。
 
-        - 右手键盘 → 左 3 + 键盘 4；右手按钮 → 左 3 + 右按钮 6；
-        - 两种类型都再建左右各一对按下 / 未按下位置（`lb_out`/`lb_in`、`rb_out`/`rb_in`），
-          它们与右手类型无关，切换类型时**不删**；
+        - 右手键盘 → 左 3 + 键盘 4（键盘不需要按下 / 未按下那一对）；
+        - 右手按钮 → 左 3 + 右按钮 6，再建左右各一对按下 / 未按下位置
+          （`lb_out`/`lb_in`、`rb_out`/`rb_in`：同一颗按钮未按下与按到底的表面中心）；
         - 另一组（`kbd_*` 或 `rb*`）如果存在就删掉：它已经和设置对不上，
-          留着只会让人分不清哪些是有用的点；
+          留着只会让人分不清哪些是有用的点；从按钮切到键盘时，`rb_out`/`rb_in`
+          也一起删掉（键盘用不上它们）；
         - 已存在的记录器**保持原位**（重复 Setup 不会把摆好的点归零）；
         - 只删名字精确匹配、带当前演奏者后缀的空物体，别的一概不碰。
         """
@@ -491,7 +506,8 @@ class BellowsConfig:
             stale_entries = right_recorders_for_layout(RIGHT_LAYOUT_KEYBOARD)
         else:
             active_entries = recorders_for_layout(RIGHT_LAYOUT_KEYBOARD)
-            stale_entries = right_recorders_for_layout(RIGHT_LAYOUT_BUTTONS)
+            stale_entries = (tuple(right_recorders_for_layout(RIGHT_LAYOUT_BUTTONS))
+                             + tuple(PRESS_RECORDERS_RIGHT))
 
         removed_count = 0
         for short, _parent_short, _offset in stale_entries:
@@ -524,7 +540,7 @@ class BellowsConfig:
                 created_count += 1
 
         print(f"  ✓ 记录器就绪（新建 {created_count} 个，删除 {removed_count} 个，"
-              f"共 {len(active_entries)} 个；含左右各一对按下 / 未按下位置）")
+              f"共 {len(active_entries)} 个）")
 
     # ── 状态检查 ────────────────────────────────────────────
 

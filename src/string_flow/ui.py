@@ -22,6 +22,7 @@ from bpy.props import (  # type: ignore
 
 from ..common import ui_utils
 from ..common import performer_utils
+from ..common import activity_visibility
 from ..common.tools import COMMON_TOOLS
 from ..common import i18n
 T = i18n.T
@@ -488,6 +489,10 @@ class STRINGFLOW_OT_generate_all_animation(Operator):
         _run("string_animation_file",
              lambda p: apply_string_animation(p, suffix, config.target_instrument))
 
+        activity_visibility.apply_from_manifest(
+            scene.stringflow_props.string_flow_file_path, suffix,
+            ui_utils.write_activity_curve_enabled(context))
+
         if success_count > 0:
             self.report(
                 {'INFO'}, f"Generated {success_count} animations with {warning_count} warnings")
@@ -723,6 +728,7 @@ class STRINGFLOW_PT_main_panel(Panel):
         row = box.row()
         row.operator("music_doll.string_flow_generate_all_animation",
                      text=T("一键生成全部动画"), icon='PLAY')
+        ui_utils.draw_activity_curve_toggle(row, context)
 
 
 # ── 注册/注销 ──────────────────────────────────────────────────

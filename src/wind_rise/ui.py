@@ -329,7 +329,8 @@ class WR_OT_generate_animation(Operator):
         try:
             generate_animation_from_wind_rise(
                 file_path, _suffix(context),
-                props.lip_mesh, _instrument(context))
+                props.lip_mesh, _instrument(context),
+                write_activity_curve=ui_utils.write_activity_curve_enabled(context))
             self.report({"INFO"}, T("动画生成完成"))
         except Exception as e:
             self.report({"ERROR"}, T("动画生成失败: %s") % str(e))
@@ -618,8 +619,10 @@ class WR_PT_main_panel(Panel):
         box = layout.box()
         box.label(text=T("生成动画"), icon="PLAY")
         box.prop(props, "wind_rise_animation_file_path", text="")
-        box.operator("music_doll.wind_rise_generate_animation",
+        row = box.row(align=True)
+        row.operator("music_doll.wind_rise_generate_animation",
                      text=T("生成动画"), icon="PLAY")
+        ui_utils.draw_activity_curve_toggle(row, context)
 
     def _draw_sk_editor(self, box, context, skel, mesh_obj,
                         getter, new_prop_name, add_op, remove_op):

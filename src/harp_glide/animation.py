@@ -12,6 +12,7 @@ import bpy  # type: ignore
 
 from ..common import performer_utils
 from ..common import animation_utils
+from ..common import activity_visibility
 
 
 # Rust 端控制器键 → Blender 短名前缀（加 _L / _R 后缀）
@@ -363,7 +364,11 @@ def generate_shape_key_animations(pedal_path: str = "", string_path: str = "",
 
 # ── 顶层入口 ─────────────────────────────────────────────────
 
-def generate_all_animations(report_path: str, suffix: str = "") -> None:
+def generate_all_animations(
+    report_path: str,
+    suffix: str = "",
+    write_activity_curve: bool = True,
+) -> None:
     """读 .harpglide report，调用四个子动画生成函数"""
     with open(report_path, "r", encoding="utf-8") as f:
         report = json.load(f)
@@ -388,5 +393,8 @@ def generate_all_animations(report_path: str, suffix: str = "") -> None:
             pedal_path if pedal_path and os.path.exists(pedal_path) else "",
             str_path if str_path and os.path.exists(str_path) else "",
             suffix)
+
+    activity_visibility.apply_from_manifest(
+        report_path, suffix, write_activity_curve)
 
     print("\n✓ 全部动画生成完成")

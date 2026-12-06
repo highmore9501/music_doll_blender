@@ -38,6 +38,7 @@ from bpy.props import (  # type: ignore
 
 from ..common import ui_utils
 from ..common import performer_utils
+from ..common import activity_visibility
 from ..common.tools import COMMON_TOOLS
 from ..common import i18n
 T = i18n.T
@@ -529,6 +530,9 @@ class ZHENG_OT_generate_all_animation(Operator):
                     print(f"弦动画生成失败：{e}")
 
             if success_count > 0:
+                activity_visibility.apply_from_manifest(
+                    config_file_path, suffix,
+                    ui_utils.write_activity_curve_enabled(context))
                 self.report(
                     {'INFO'}, T("Generated %d animation(s)") % success_count)
                 return {'FINISHED'}
@@ -783,6 +787,7 @@ class ZHENG_PT_main_panel(Panel):
         row = box.row()
         row.operator("music_doll.zheng_drift_generate_all_animation",
                      text=T("一键生成全部动画"), icon='PLAY')
+        ui_utils.draw_activity_curve_toggle(row, context)
 
 
 # ── 注册/注销 ──────────────────────────────────────────────────

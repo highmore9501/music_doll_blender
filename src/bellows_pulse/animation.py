@@ -41,6 +41,7 @@ import os
 
 from ..common import animation_utils
 from ..common import i18n
+from ..common import activity_visibility
 
 T = i18n.T
 
@@ -347,7 +348,8 @@ def clear_previous_animation(config, left_instrument, right_instrument,
 
 
 def generate_animation(manifest_path: str, config, left_instrument,
-                       right_instrument) -> dict:
+                       right_instrument,
+                       write_activity_curve: bool = True) -> dict:
     """按产物清单把三类动画写进场景，返回各段的写入统计。
 
     读文件、校验落点全部在改动场景之前完成；任何一步不成立都抛 ValueError，
@@ -398,6 +400,9 @@ def generate_animation(manifest_path: str, config, left_instrument,
     print(f"  ✓ 动画已写入：手部 {hand_result['objects']} 个控制器、"
           f"枢轴 {pivot_result['objects']} 个、按键 {key_result['curves']} 条曲线"
           f"（清单 {os.path.basename(manifest_path)}）")
+
+    activity_visibility.apply_from_manifest(
+        manifest_path, config.suffix, write_activity_curve)
 
     return {
         "manifest": manifest_path,

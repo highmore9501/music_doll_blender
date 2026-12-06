@@ -19,6 +19,7 @@ from bpy.props import (  # type: ignore
 
 from ..common import ui_utils
 from ..common import performer_utils
+from ..common import activity_visibility
 from ..common import i18n
 from ..common.tools import COMMON_TOOLS
 from .config import KeyRipple, HandType, KeyType, PositionType
@@ -485,7 +486,8 @@ class KEYRIPPLE_OT_generate_animation(Operator):
 
         try:
             success = make_animation_from_keyripple(
-                file_path, inst.name, suffix=suffix)
+                file_path, inst.name, suffix=suffix,
+                write_activity_curve=ui_utils.write_activity_curve_enabled(context))
         except Exception as e:
             self.report({'ERROR'}, f"Failed to generate animation: {str(e)}")
             return {'CANCELLED'}
@@ -721,6 +723,7 @@ class KEYRIPPLE_PT_main_panel(Panel):
         row = box.row(align=True)
         row.operator("music_doll.key_ripple_generate_animation",
                      text=T("Generate Animation"), icon='PLAY')
+        ui_utils.draw_activity_curve_toggle(row, context)
 
 
 # ── 注册/注销 ──────────────────────────────────────────────────

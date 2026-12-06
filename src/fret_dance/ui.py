@@ -31,6 +31,7 @@ from bpy_extras.io_utils import ImportHelper, ExportHelper  # type: ignore
 
 from ..common import ui_utils
 from ..common import performer_utils
+from ..common import activity_visibility
 from ..common import i18n
 from ..common.tools import COMMON_TOOLS
 
@@ -648,6 +649,9 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
                     {'WARNING'}, T("Controller root animation file not found or specified"))
 
             if success_count > 0:
+                activity_visibility.apply_from_manifest(
+                    config_path, suffix,
+                    ui_utils.write_activity_curve_enabled(context))
                 self.report({'INFO'}, T("All animations generation completed"))
                 return {'FINISHED'}
             else:
@@ -920,6 +924,7 @@ class FRET_DANCE_PT_main_panel(Panel):
         row = box.row()
         row.operator(
             "music_doll.fret_dance_generate_all_animation", text=T("一键生成全部动画"))
+        ui_utils.draw_activity_curve_toggle(row, context)
 
 
 def get_left_hand_states_items(self, context):

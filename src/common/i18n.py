@@ -129,6 +129,11 @@ _DICT: dict[str, dict[str, str]] = {
     # 公共模块 (common/ui_utils.py)
     # ═══════════════════════════════════════════════════════════
     "无": {"zh": "无", "en": "(none)"},
+    "活动曲线": {"zh": "活动曲线", "en": "Activity Curve"},
+    "生成动画时写入活动曲线与可见性": {
+        "zh": "生成动画时写入活动曲线与可见性",
+        "en": "Write activity curve and visibility when generating animation",
+    },
     "官网 · 下载 · 教程": {
         "zh": "官网 · 下载 · 教程",
         "en": "Website · Downloads · Tutorials",
@@ -1106,9 +1111,10 @@ _DICT: dict[str, dict[str, str]] = {
     "控件已就绪，详见控制台": {
         "zh": "控件已就绪，详见控制台",
         "en": "Controllers are ready, see console for details"},
-    "记录器按已保存的右手类型创建：键盘 4 + 左 3，或按钮 6 + 左 3；另加左右各一对按下 / 未按下位置": {
-        "zh": "记录器按已保存的右手类型创建：键盘 4 + 左 3，或按钮 6 + 左 3；另加左右各一对按下 / 未按下位置",
-        "en": "Recorders follow the saved right hand layout: 4 + 3 (keyboard) or 6 + 3 (buttons), plus a pressed / unpressed pair on each hand"},
+    "记录器按已保存的右手类型创建：键盘 4 + 左 3，或按钮 6 + 左 3 + 一对按下 / 未按下位置": {
+        "zh": "记录器按已保存的右手类型创建：键盘 4 + 左 3，或按钮 6 + 左 3 + 一对按下 / 未按下位置",
+        "en": "Recorders follow the saved right hand layout: 4 + 3 (keyboard) or 6 + 3 + a pressed / unpressed pair (buttons)",
+    },
     "切换右手类型后请重新「设置所有对象」，另一套记录器会被删除": {
         "zh": "切换右手类型后请重新「设置所有对象」，另一套记录器会被删除",
         "en": "After switching the right hand layout, run Setup All Objects again; the other recorder set is deleted"},

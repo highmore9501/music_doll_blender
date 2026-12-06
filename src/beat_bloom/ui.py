@@ -20,6 +20,7 @@ from bpy_extras.io_utils import ImportHelper, ExportHelper  # type: ignore
 from ..common import ui_utils
 from ..common import performer_utils
 from ..common import instrument_base
+from ..common import activity_visibility
 from ..common import i18n
 from ..common.tools import COMMON_TOOLS
 from .config import BeatBloomConfig, DRUMKIT_KEY
@@ -509,6 +510,11 @@ class BB_OT_execute_beatbloom(Operator):
             make_animation_by_path(anim_path, suffix=suffix)
             make_shape_key_animation(sk_path)
 
+            activity_visibility.apply_from_manifest(
+                filepath, suffix,
+                ui_utils.write_activity_curve_enabled(context),
+                performer=perf)
+
             self.report({'INFO'}, T("动画已生成：%s")
                         % os.path.basename(filepath))
             return {'FINISHED'}
@@ -702,8 +708,10 @@ class BB_PT_main_panel(Panel):
         box = layout.box()
         box.label(text=T("Animation"), icon='PLAY')
         box.prop(props, "beatbloom_file_path", text="")
-        box.operator("music_doll.beat_bloom_execute_beatbloom",
+        row = box.row(align=True)
+        row.operator("music_doll.beat_bloom_execute_beatbloom",
                      text=T("Execute Animation"), icon='PLAY')
+        ui_utils.draw_activity_curve_toggle(row, context)
 
 
 # ── 注册 / 注销 ───────────────────────────────────────────────

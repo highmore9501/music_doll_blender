@@ -43,6 +43,7 @@ SCENE_SHOW_TOOLS = "md_show_tools"
 SCENE_ACTIVE_TOOL = "md_active_tool"
 SCENE_SHOW_PERFORMER_GENERATOR = "md_show_performer_generator"
 SCENE_SHOW_PERFORMER_OPS = "md_show_performer_ops"
+SCENE_WRITE_ACTIVITY_CURVE = "md_write_activity_curve"
 
 
 def _first_valid_suffix(scene) -> str:
@@ -534,6 +535,12 @@ def register_scene_props():
             description=T("展开/折叠角色操作区（重命名/复制）"),
             default=False,
         ))
+    if not hasattr(bpy.types.Scene, SCENE_WRITE_ACTIVITY_CURVE):
+        setattr(bpy.types.Scene, SCENE_WRITE_ACTIVITY_CURVE, BoolProperty(
+            name=T("活动曲线"),
+            description=T("生成动画时写入活动曲线与可见性"),
+            default=True,
+        ))
 
     # 统一主面板与新建角色算子（父面板必须先于乐器子面板注册）。
     # 注意：bpy.types 上的属性名是 Blender 从 bl_idname 派生的 RNA 名
@@ -573,12 +580,27 @@ def unregister_scene_props():
     for name in (SCENE_ACTIVE_PERFORMER,
                  SCENE_TARGET_SKELETON, SCENE_TARGET_INSTRUMENT,
                  SCENE_INFO_PATH, SCENE_SHOW_TOOLS, SCENE_ACTIVE_TOOL,
-                 SCENE_SHOW_PERFORMER_GENERATOR, SCENE_SHOW_PERFORMER_OPS):
+                 SCENE_SHOW_PERFORMER_GENERATOR, SCENE_SHOW_PERFORMER_OPS,
+                 SCENE_WRITE_ACTIVITY_CURVE):
         if hasattr(bpy.types.Scene, name):
             delattr(bpy.types.Scene, name)
 
 
 # ── 统一主面板（唯一顶级面板）────────────────────────────────
+
+def write_activity_curve_enabled(context) -> bool:
+    """当前场景是否要在生成动画时写入活动曲线；默认 True。"""
+    return bool(getattr(context.scene, SCENE_WRITE_ACTIVITY_CURVE, True))
+
+
+def draw_activity_curve_toggle(layout, context) -> None:
+    """在生成按钮旁边画「活动曲线」勾选框。"""
+    layout.prop(
+        context.scene,
+        SCENE_WRITE_ACTIVITY_CURVE,
+        text=T("活动曲线"),
+    )
+
 
 def draw_site_link(layout) -> None:
     """面板底部的官网入口。
