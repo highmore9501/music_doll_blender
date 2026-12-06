@@ -1,6 +1,6 @@
 ---
 name: music-doll-assemble-in-unreal
-description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 BB_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的乐手的图表搬过来、**按导出包里的 rig.json 逐条复现这个人物自己的约束**（IK 链长与链骨、分轴复制旋转的权重、目标里没有的骨要删节点），最后导入演奏者数据、生成一遍动画并逐条对账验收。钢琴（KeyRipple，KR_ 前缀）同样适用，差异见 13b。装配属于纯资产/序列操作，优先在 `-nullrhi` 无头模式下做，只有需要作者目检时才切到有渲染的模式。工具集在 MCP 与 Python 两侧是同一套实现，只有 MCP 通道时也能完成换数据文件与生成（见第 14 节）。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」「为什么抄过来的 IK 不对」时使用。English trigger phrases — "assemble the performer in Unreal", "build the BB_ hierarchy", "create the Control Rigs and bind the sequence", "the new player has no controls / won't animate", "copy another character's rig over".
+description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真的能出动画的演奏者：把导出的 fbx 拼成 <乐器前缀>_ 层级（人物/乐器/鼓槌/凳子、材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的乐手的图表搬过来、**按导出包里的 rig.json 逐条复现这个人物自己的约束**（IK 链长与链骨、分轴复制旋转的权重、目标里没有的骨要删节点），最后导入演奏者数据、生成一遍动画并逐条对账验收。钢琴（KeyRipple，KR_ 前缀）同样适用，差异见 13b。装配属于纯资产/序列操作，优先在 `-nullrhi` 无头模式下做，只有需要作者目检时才切到有渲染的模式。工具集在 MCP 与 Python 两侧是同一套实现，只有 MCP 通道时也能完成换数据文件与生成（见第 14 节）。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「给某个角色接上 MusicDoll 的控制体系」「新乐手没控件 / 不会动 / 生不出动画」「把辛焱（或夜兰）那套 rig 抄给新角色」「为什么抄过来的 IK 不对」「在 Blender 里摆好姿势 UE 里复现不出来」时使用。装完怎么判断「真的装对了」见 15b：用演奏者数据里的基准姿势在 Blender 与 Unreal 各套一遍，比骨骼关节（脚本已带）；MMD 双手臂必须走同一条机构骨链（第 39 条坑）。English trigger phrases — "assemble the performer in Unreal", "build the performer hierarchy (KR_ / SF_ / BP_ / BB_ by instrument)", "create the Control Rigs and bind the sequence", "the new player has no controls / won't animate", "copy another character's rig over", "the Blender pose doesn't reproduce in Unreal".
 ---
 
 # 在 Unreal 里组装 MusicDoll 演奏者
@@ -18,15 +18,35 @@ description: 在 Unreal 里组装一个能被 MusicDoll 插件驱动、并且真
 
 Blender 导出的是一堆零件，UE 这边要做三件事：
 
-1. **拼成一组**：`BB_<角色名>` 是乐器演员（`AInstrumentBase` 的派生类），下面挂人物骨骼网格、乐器骨骼网格、凳子、鼓槌；
+1. **拼成一组**：`<乐器前缀>_<角色名>` 是乐器演员（`AInstrumentBase` 的派生类），下面挂人物骨骼网格、乐器骨骼网格、凳子、鼓槌；
 2. **接上控制体系**：人物与乐器各一套 Control Rig，在 Sequencer 里绑好，初始化控件、填骨骼控件映射，
    再把已调好的同类乐手的图表搬过来——这样插件才能往里写动画；
 3. **跑通一次生成**：导入演奏者数据、喂动画数据、生成关键帧，确认这套控制体系是真的能用。
 
+### 命名前缀 = 乐器缩写（不是通用的「演奏者」前缀）
+
+演员标签的前缀说明**它演奏的是哪种乐器**，同一个乐器下所有乐手共用同一个前缀。按 `BigCollection` 里的
+实际情况：
+
+| 乐器 | 演员类 | 前缀 | 例子 |
+| --- | --- | --- | --- |
+| BeatBloom 鼓 | `BeatBloomUnreal` | `BB_` | `BB_米娅`、`BB_辛焱` |
+| BellowsPulse 手风琴 | `BellowsPulseUnreal` | `BP_` | `BP_瓦列里` |
+| KeyRipple 钢琴 | `KeyRippleUnreal` | `KR_` | `KR_芙宁娜` |
+| StringFlow 弦乐 | `StringFlowUnreal` | `SF_` | `SF_优菈` |
+| FretDance 吉他 | `FretDanceUnreal` | `FD_` | `FD_迪卢克` |
+| ZhengDrift 古筝 | `ZhengDriftUnreal` | `ZD_` | `ZD_钟离` |
+| HarpGlide 竖琴 | `HarpGlideUnreal` | `HG_` | `HG_云堇` |
+| WindRise 吹管 | `WindRiseUnreal` | `WR_` | `WR_凯亚` |
+| Singer 歌手 | `SingerUnreal` | `S_` | `S_七七` |
+
+**`BB_` 只属于架子鼓（Beat Bloom）**，别把它当成「所有演奏者」的通用前缀——手风琴要用 `BP_`
+（Bellow Pulse）。新建演员时先按乐器定前缀：`PREFIX_BY_CLASS` 这类映射由演员类推导，不要写死 `BB_`。
+
 层级结构（以鼓手为例）：
 
 ```
-BB_<角色名>                    ← BeatBloomUnreal（乐器演员）
+BB_<角色名>                    ← BeatBloomUnreal（乐器演员；手风琴是 BP_、钢琴是 KR_）
 ├─ <角色名>_Body               ← 人物骨骼网格（形态键 = 表情/口型）
 │  ├─ <角色名>_Stick_L         ← 鼓槌，挂在手骨 socket 上
 │  └─ <角色名>_Stick_R
@@ -35,13 +55,13 @@ BB_<角色名>                    ← BeatBloomUnreal（乐器演员）
 ```
 
 **直接子级（Body / DrumKit / Stool）的相对变换必须是单位变换**：位置 0、旋转 0、缩放 1。
-摆位靠 `BB_` 自己，不要靠子级偏移。判断时读**相对变换**（`root_component` 的 `relative_location`），
+摆位靠这个父级演员自己（`BB_`/`BP_`/`KR_` 那一层），不要靠子级偏移。判断时读**相对变换**（`root_component` 的 `relative_location`），
 不要读 `get_actor_location()`——那是世界坐标，子级挂在父级下面时它一定等于父级位置。
 
 **新乐手一律组装在 `/Game/BigCollection` 里**。它是「元关卡」，保管所有乐手；要渲染时复制这个关卡、
 只留需要的乐手，不要给每个新乐手单开一个关卡。
 
-**Outliner 里所有乐手都放在一个叫 `players` 的目录下，而且是平铺的**（父级 `BB_<角色>` 和它的子物体、
+**Outliner 里所有乐手都放在一个叫 `players` 的目录下，而且是平铺的**（父级 `<前缀>_<角色>` 和它的子物体、
 以及鼓槌，全都在 `players` 这一层，不再分子目录）。装完记得归位：
 
 ```python
@@ -57,7 +77,7 @@ for actor in (beat_bloom, body_actor, kit_actor, stool_actor, stick_l, stick_r):
 | 1 | 填演奏者骨骼、乐器骨骼、乐器配置文件 | Properties 页的 Details | `assemble_performer.py` |
 | 2 | 从两个骨骼网格生成 Control Rig 资产 | 右键网格 → Create Control Rig | `assemble_performer.py` |
 | 3 | 把两组骨骼加进对应 Sequencer 并绑 Control Rig 轨道 | Sequencer「+ Track → Actor to Sequencer」+ 拖 rig | `bind_in_sequencer.py` |
-| 4 | 在插件主界面选中这个 `BB_` 实例 | 插件面板顶部 | 按 label 找 actor（脚本里就是这么做的） |
+| 4 | 在插件主界面选中这个乐器演员实例（`BB_`/`BP_`/`KR_`…） | 插件面板顶部 | 按 label 找 actor（脚本里就是这么做的） |
 | 5 | 初始化演奏者控件；初始化乐器控件 | Properties「Setup Drummer Control Rig」；Operations「Initialize DrumKit」 | `setup_control_rig.py` |
 | 6 | B/C Mapping：初始化变量（会自动编译）、保存 | B/C Mapping「Initialize」 | `setup_control_rig.py` |
 | 7 | 填骨骼控件映射表（按 rig.json，15 条，不含 controller_root） | B/C Mapping 的表格（或直接写变量） | `fill_bone_mapping.py` |
@@ -81,7 +101,7 @@ Python 调不到，所以 `MusicDollToolset` 模块里有一层 `MusicDollAssemb
 
 ## 1–2. 零件拼装与两套 rig 资产
 
-`scripts/assemble_performer.py` 做完全部：清掉同名旧 actor → 生成 `BB_` 与子物体 → 填引用 → 加载乐器配置
+`scripts/assemble_performer.py` 做完全部：清掉同名旧 actor → 生成乐器演员（按乐器取前缀）与子物体 → 填引用 → 加载乐器配置
 → 从两个骨骼网格各生成一套 Control Rig 资产。
 
 要点：
@@ -167,7 +187,7 @@ assembly.sync_bone_control_mapping(actor)         # 同步 15/15 才算成
 身体图给古筝用）会缺该乐器特有的链路——钢琴图表没有腿 IK，而古筝是坐着弹的，腿就会一直站着。
 
 找法：**在 `/Game/BigCollection` 里按演员标签的乐器前缀认人**——同名乐器共用同一个前缀
-（`KR_` 钢琴、`SF_` 提琴、`BB_` 鼓、`ZD_` 古筝…），前缀相同的演员就是同乐器演奏者；点开它的
+（`KR_` 钢琴、`SF_` 提琴、`BP_` 手风琴、`BB_` 鼓、`ZD_` 古筝…，完整对照表见开头），前缀相同的演员就是同乐器演奏者；点开它的
 `Body` 子物体，找到它绑定的 Control Rig。逐个看 `get_default_model().get_nodes()` 里有没有该乐器应有的节点：
 腿的 `BlenderStyleIK` / `IKTwoBone`、手指与上半身的 `ArcDistributedIK`、乐器件的 `SetTransform`；
 再和 `rig.json` 的 `ik_chains` 数量对账。工程里有多个同乐器 rig 时，选骨架骨名集合与目标最接近的那份
@@ -394,7 +414,7 @@ state = assembly.inspect_assembly(performer)
 
 | 检查 | 期望（米娅实测） |
 |---|---|
-| 关卡树 | `BB_米娅` 下挂 Body / DrumKit / Stool；**每个子级的相对位置/旋转/缩放都是 0/0/1**（不是"看起来在父级旁边"）；两根鼓槌挂在 `左手首/右手首` 骨上、相对变换 0/0/0；这一组全在 Outliner 的 `players` 目录下 |
+| 关卡树 | `BB_米娅`（鼓手；别的乐器换成 `BP_` / `KR_` 等）下挂 Body / DrumKit / Stool；**每个子级的相对位置/旋转/缩放都是 0/0/1**（不是"看起来在父级旁边"）；两根鼓槌挂在 `左手首/右手首` 骨上、相对变换 0/0/0；这一组全在 Outliner 的 `players` 目录下 |
 | 引用 | `SkeletalMeshActor` = 米娅_Body，`DrumKit` = 米娅_DrumKit，配置 10 个鼓件、165 个记录器 |
 | 网格 | body 30 个形态键、32 个材质；鼓组 11 个形态键、5 个材质；鼓槌/凳子静态网格 |
 | 演奏者 rig | 651 骨头 / 46 控件 / 30 曲线 / 77 节点；变量 `BoneControlPairMapping` 存在 |
@@ -411,12 +431,101 @@ state = assembly.inspect_assembly(performer)
 **能读到的都只是「结构对了」**：控件摆没摆对、手指 IK 好不好用、鼓组形变是否跟着敲、动画好不好看，
 要进编辑器看、要播一遍——这一步由作者本人做。
 
+> 结构对账过了、进编辑器一看还是不动的，别再猜：往下走 15b，用数值把缺口找出来。
+
+## 15b. 姿态对账：两边同一份控件数据，比骨骼
+
+结构对账只能证明「图里的引用都指向存在的骨头」。判断「到底组装成没成」只有一个硬标准：
+**把同一条基准姿势在 Blender 与 Unreal 里各套一遍，再比骨骼关节落在哪**。
+控件是中间产物，不要求两边一致；要求的是同一份控件数据喂进去之后，骨骼落到同一个位置。
+
+### 基准姿势从哪来
+
+演奏者数据里本来就存着它（`.accordion` 的 `bellows_pulse_state_data`：`reference_hand` 的 low/high、
+`pivots` 的 closed/open）。两边都从**同一个 `.blend`** 读，不要在 Unreal 里手工摆一个「差不多」的姿势。
+
+### Blender 侧（`scripts/dump_pose_blender.py`）
+
+1. 把记录里的局部变换写到对应控件上（`reference_hand`、`pivots`），只动这些控件，其余保持文件里的状态；
+2. 导出每根骨的「世界头部位置 + 到每个子骨的方向单位向量」；
+3. 导出**每个控件**的局部变换与世界变换（已换算成 Unreal 坐标：位置 `[x,−y,z]`、四元数 `(−x,y,−z,w)`）。
+
+只比「关节位置 + 骨→子骨方向」是为了绕开轴向约定：Blender 的骨骼 Y 轴沿骨，Unreal 导入时换过轴，
+比原始朝向会凭空多出一大片假偏差，把真正的问题淹掉。
+
+### Unreal 侧（`scripts/verify_pose_ue.py`）
+
+不要走 Sequencer——无头模式下 `open_level_sequence` 读不回时间轴，`set_current_time` 一直是 0。
+直接离线求值：
+
+```python
+instance = unreal.new_object(rig.generated_class(), outer=body)  # rig 是演奏者 rig 的蓝图类
+hierarchy = instance.get_hierarchy()
+instance.execute("Construction")      # 建骨架 + 控件 + 初始变换
+# ...把同一份控件局部变换写进 hierarchy...
+instance.execute("Forwards Solve")    # ← 事件名带空格，不是 "Update"
+```
+
+**事件名必须是 `"Forwards Solve"`**。`"Update"` 不会求解，读完还是初始姿态——现象是「Unreal 完全不响应控件」，
+很容易误判成节点没连上。可用的名字问 `instance.get_supported_events()`，别猜。
+
+写控件用 `set_local_transform(key, transform, bInitial, bAffectChildren, bSetupUndo, bForce)` 六参形式，
+局部变换按「父控件当前世界变换的逆」算，父级不存在时用 `get_parent_transform`。
+
+**只写 current（`bInitial=False`），不要顺手把初始变换一起写。** 手臂的 `IKTwoBone` 之类的节点会读
+目标/极向量控件的初始变换当参考；把基准姿势同时写进初始值，解算出来的就是另一套手臂构型
+（这次实测：一起写，手指偏 43 cm；只写 current，全部回到 1 cm 内）。
+
+### 比对（`scripts/compare_pose.py`）
+
+一次给四组数：位置误差的最大/平均/中位数、方向误差（度）、按骨族分组的清单、关键骨对照表。
+
+判读经验：
+
+| 现象 | 结论 |
+|---|---|
+| 平均 < 0.2 cm、中位数 < 1 mm | 装配正确，剩下的是解算器取舍 |
+| 某一**骨族整族**偏 10 cm 以上（如全部 `袖*`、全部 `手捩*`） | 那一族的驱动链整条漏了，不是权重或精度问题 |
+| 只偏一侧（左对右错） | 左右两条链的节点参数不同构，去逐字段对比 |
+| 中位数很小、平均被少数几根拉高 | 看那几根是不是 `tip`、`_shadow_*` 这类无蒙皮的辅助骨，是就可以不算 |
+
+顺手把「蒙皮权重」当优先级：同一根骨偏 28 cm，如果它带 1537 个顶点就是画面问题，如果 0 个顶点可以放后面。
+
+### 一次实测（米提亚 / 手风琴，831 骨，风箱闭合 + 双手低位）
+
+| 阶段 | 平均 | 中位数 | 最差（有意义的） |
+|---|---|---|---|
+| 修前（照抄瓦列里的 rig） | 4.24 cm | 0.001 cm | 右手捩 14 cm、右袖 28.7 cm、手指 40 cm 以上 |
+| 换掉风箱轴点极性 + 修映射 + 修极向量初值 | 0.348 cm | 0.001 cm | 右袖 28.7 cm（还在） |
+| 把右臂 IK 的链改成 `MCH_右腕/MCH_右ひじ/右手首` | **0.160 cm** | 0.001 cm | 绑带 3.56 cm、手指 2.94 cm |
+| 带子加 4 控制（采样曲线） | 0.165 cm | 0.001 cm | 绑带 3.81 cm（闭合）／4.14 cm（打开） |
+| 4 控制，第 3 个换成 `hand_back` | 0.160 cm | 0.001 cm | 绑带 3.70 cm（闭合）／5.10 cm（打开） |
+| 5 控制（`00/03/06/hand_back/18`） | **0.156 / 0.150 cm** | 0.001 cm | 绑带 **3.43 cm（闭合）／3.55 cm（打开）** |
+
+最后一行是交付状态：带子跟着手走（`hand_back`），同时两端的平段由 `left_belt_03_ctrl` 压住，
+所以闭合、打开两个极端都比「不做」更接近 Blender。
+
+带子那一族剩下的 3.4 cm 是解算器差异不是接线问题（见第 48 条）：Blender 的 Spline IK 本身
+只"大致顺着"曲线（静止 3.5 cm、闭合 5.9 cm 偏差），换哪种贴曲线的实现都不会更接近。
+
+`tip` 偏 33 cm 一直不变：它没有顶点权重，不算失败。
+
+**遇到「某族骨整族偏」先去看同类演奏者的 rig**，不要先怀疑精度：这次右袖偏 28.7 cm 而左袖只偏 1.35 cm，
+一查就发现左臂的 `IKTwoBone` 用的是 `MCH_左腕/MCH_左ひじ/左手首`、右臂却用了 `右腕/右ひじ/右手首`。
+`/Game` 下 75 个 Control Rig 里，同类 MMD 模型（米娅钢琴、芙宁娜）的手臂链都是走 `MCH_*` 的，
+把它们当参照物比盯着代码猜快得多。
+
+**归因顺序也值得记**：先把「输入」（控件摆在哪）核完，再动图形。这次顺序是
+① 看控件位置差多少（54 个里只有 10 个极向量控件超 0.5 cm）→ ② 看是哪一族骨整族偏 →
+③ 只改被证实错的那一个字段。中途有一次为了压数字把控件整体按 Blender 重摆，反而把右手翻到背后，
+回退成「映射到骨头」的布局才恢复——**控件初值不是装饰，IK 节点会读它**。
+
 ## 16. 脚本
 
 | 脚本 | 对应步骤 | 说明 |
 |---|---|---|
 | `import_fbx.py` | 0 | 读 `manifest.json` 导网格（骨骼/静态按清单）、导贴图、把材质接到 `M_mmd` 并设 `diffuse` |
-| `assemble_performer.py` | 1–2 | 生成/重建 `BB_` 一组、填引用、按 `performer` 段找数据文件、加载配置、生成两套 rig |
+| `assemble_performer.py` | 1–2 | 生成/重建乐器演员一组、填引用、按 `performer` 段找数据文件、加载配置、生成两套 rig |
 | `bind_in_sequencer.py` | 3 | 加绑定 + 建 Control Rig 轨道 |
 | `setup_control_rig.py` | 5–6 | 初始化演奏者控件、乐器控件、映射变量（含自动编译） |
 | `fill_bone_mapping.py` | 7–8 | 按 `rig.json` 写表 → 同步；`controller_root` 不在表里 |
@@ -424,6 +533,9 @@ state = assembly.inspect_assembly(performer)
 | `import_and_generate.py` | 11–12 | 导入演奏者数据 → 生成动画 → 量键数 |
 | `export_drummer_unreal.py` | 前置（Blender） | 从 `.blend` 导出 `is_unreal=true` 的 `.drummer` |
 | `verify_performer.py` | 验收 | 一次读全上面那张表，逐条对账 |
+| `dump_pose_blender.py` | 验收（15b） | Blender 侧：把基准姿势写到控件上，导出骨骼关节、骨→子骨方向、全部控件的局部/世界变换（Unreal 坐标） |
+| `verify_pose_ue.py` | 验收（15b） | Unreal 侧：离线造 rig 实例 → `Construction` → 写同一份控件局部变换 → `Forwards Solve` → 导出同样结构的数据 |
+| `compare_pose.py` | 验收（15b） | 两个 dump 一对比：位置/方向误差、按骨族分组、控件输入差异 |
 | `ue_job.ps1` | 运行 | 投递到常驻编辑器（本机或另一台机器都行）并取回结果 JSON |
 | `launch_editor_visible.ps1` | 运行 | 用计划任务 `/it` 把编辑器起在作者的交互会话里（这样他才看得见） |
 | （钢琴） | — | 没有钢琴一键脚本；按 [references/keyripple.md](references/keyripple.md) 的步骤，用 `import_fbx`、`bind_in_sequencer` 和自定义小脚本组合，每步保存 |
@@ -514,11 +626,75 @@ state = assembly.inspect_assembly(performer)
     没有这个类时 MCP 侧也看不到那两个工具集——它们一起消失，不会只剩一半。
 38. **改完 C++ 新加的工具不出现**：新 `UFUNCTION` 不走 Live Coding，必须重启编辑器；MCP 客户端的工具
     清单是连上时取的，重启后要重连才看得到。工具存在但调用报缺参时，先看第 14 节的「默认值也进 required」。
+39. **抄来的手臂 IK 可能只抄了一半的链**：MMD 风格模型的手臂是「变形骨挂在机构骨下面」（`腕` 的父级是
+    `MCH_腕`），所以两条手臂 IK 的链必须**同构**——都取 `(MCH_腕, MCH_ひじ, 手首)`。
+    米提亚那次左边是 `MCH_左腕/MCH_左ひじ/左手首`，右边却是 `右腕/右ひじ/右手首`：机构骨不参与求解，
+    于是挂在 `MCH_ひじ` 下面的 `袖1/袖2`、`手捩` 全部停在初始姿态——右袖偏 28.7 cm、右手捩偏 14 cm，
+    而左边只偏 1.35 cm。**「只偏一侧」就是这个味道**。改法只是把 Bone A/B 指回 `MCH_*`，其余不动。
+    判据来源：同类演奏者（米娅钢琴/芙宁娜）的链都是 `MCH_腕 → MCH_ひじ → 手首`。
+40. **风箱 IK 头尾是「一对」的，要一起换**：链根由哪个轴点驱动、IK 目标是哪个轴点、以及**两个轴点控件
+    本身的初始位置**，三者必须同时对齐（链根跟 `pivot_left`、目标 `pivot_right` 落在链末端）。
+    只改节点不改控件初始位置，等于把一个点从一个端点搬到另一个端点，现象是整条链反向。
+    另外末端控件的初始位置**必须落在链末端**：解算器用它的初始位置补出最后半节的长度，摆错就把链拉长。
+41. **在 Python 里写控件初值的三条路只有一条通**：`get_initial_global_transform` 在 `RigHierarchy` 上
+    不存在；`set_global_transform(..., bInitial=True)` 对「挂在别的控件下」的控件不生效（读回还是原点）；
+    要用 `set_local_transform(key, transform, True, True, False, False)`——先按父级当前世界变换的逆算出局部值，
+    再写。要参考「骨头此刻在哪」时，用刚 `execute("Construction")` 过的实例去读，别读编辑器资产里那个
+    可能已经被摆过姿势的层级。
+42. **别把「当前姿态」写进资产**：`set_local_transform(..., bInitial=False, ...)` 会把 current 一起写脏，
+    之后离线求值读到的就不是干净的初始状态，同一套脚本会时好时坏、数字自己漂。要验证就先重启编辑器，
+    或者每次把**全部控件**整体重写一遍再比。
+43. **归零到「数值好看」是错的**：这次为了把平均误差压下来，一度把控件按 Blender 的局部值全摆了一遍，
+    结果右手翻到背后（偏 33 cm）。控件的初值不是装饰——IK 节点会读目标/极向量控件的初始变换，
+    摆错了是「解算结果整体换了一个构型」。改回「映射到骨头」的那套布局后立刻恢复。
+    **只改被证明错的那个字段，别成片重摆。**
+44. **`tip`、`_shadow_*`、`_dummy_*` 这类骨对不上不算失败**：它们是变形/取轴的中间骨，通常没有顶点权重。
+    先用「顶点组里有没有它」筛一遍再决定要不要追——这次 `tip` 偏 33 cm，权重 0。
+45. **带子（`*_belt_*`）在 Blender 里是 Spline IK，在 Unreal 里要自己搭「控制 + SplineIK 节点」**。
+    瓦列里的做法：3 个 `SplineIK`（`RigVMFunctionReferenceNode`，引脚 `Controls` 数组 + `Bones` 数组、
+    `Spline Mode=BSpline`、`Samples Per Segment=32`、`Stretch=true`），控制是**稀疏的**（`left_belt_14_ctrl` /
+    `left_belt_20_ctrl` / `hand_back` / `left_belt_33_ctrl`，挂在 `left_bone` 下），骨链给全 19 根。
+    他的控制名带骨号 → 控制就摆在对应骨头的位置上。左带列表里那个 `hand_back`（父级是 `H_L`）不是笔误：
+    它是让带子跟着手走的活点——手风琴演奏者的 rig 里本来就有这个控件（`H_L` 底下），直接拿来用，
+    不用新造。把它插进 `Controls` 的第三位，带子就会随左手变形，而不是硬邦邦跟着 `left_bone`。
+    控制数量按带子的**弯**来定，不是照抄 4 个：米提亚的带子前四节几乎水平、之后折起来向上，
+    4 个点表达不了这个折角，链子一离开根部就往上翘（打开姿势下底部差 5.1 cm）；
+    在折角处补一个 `left_belt_03_ctrl`（共 5 点）后两个极端都降到 3.4～3.6 cm。
+    做完的验收数字见第 15b 的实测表。
+    搭法（API 形状是查 `__doc__` 得来的，别猜）：
+    - 建控制：`RigHierarchyController.add_control(name, parent, settings, value, setup_undo, print_python_command)`，
+      `parent` 是 `RigElementKey`、`settings.control_type = RigControlType.EULER_TRANSFORM`；
+    - 建节点：`RigVMController.add_function_reference_node_from_description(header, position, node_name)`，
+      `header` 从**已经有这个节点的 rig** 上取：`node.get_referenced_function_header()`；
+    - 接链：函数引用节点的执行引脚叫 **`ExecuteContext`**（不是 `ExecutePin`），插在锚点后、
+      再把锚点原来的下游接到自己身上。
+46. **`add_control` 的 `value` 不能默认构造**：`RigControlValue()` 是零矩阵，拿它建出来的控件整套子链会被压成 0
+    （第 36 条的成因）。稳妥做法是克隆一个**健康控件**的值：`hierarchy.get_control_value(已有控件).export_text()`
+    → `RigControlValue().import_text(那段文本)`，建完再 `set_local_transform(..., True, ...)` 摆位置，
+    并读回 `scale3d` 确认是 1.0。建完必须 `compile_blueprint` + `save_asset`，重启编辑器再读一遍复核。
+47. **别把 Spline IK 的结果静态烤进骨骼初值**：静态姿势能对上，动起来就错。实测（风箱闭合姿势）带子
+    并不是刚性跟着 `left_bone` 走的——`left_bone` 位移 `(-6.1, 1.4, 1.1)`，`left_belt_00` 只有
+    `(-3.75, 0, 0.64)`：Blender 的 Spline IK 会把链根也拉到曲线上，整条链重新分布。
+    烤完平均误差反而从 0.160 涨到 0.185，已回退。
+48. **Blender 的 Spline IK 不是「把骨头贴到曲线上」**，别拿「贴合曲线」当复现目标：实测米提亚的带子在
+    静止时离自己的曲线就有 3.5 cm，闭合姿势下最远 5.9 cm（曲线刚性跟着 `left_bone`，链根也是它的子级，
+    但骨骼定长 + 只解旋转，所以只能"大致顺着"）。所以 Unreal 的 `SplineIK`（沿曲线分布 + 可拉伸）
+    复现出来的形状和 Blender 并不是同一个——米提亚实测：不做 3.56 cm / 曲线采样 4.69 cm / 按骨节摆控制 3.81 cm。
+    要逼到 1 cm 内，只有把 Blender 那套定长、只解旋转的算法自己实现成节点。
+49. **写骨骼的局部变换前，先读现场父级的全局变换**：父骨的旋转若来自 Blender 的骨骼坐标约定，直接算出来的
+    local 会让子骨整条跑偏（现象：父骨位置对、子骨一节节往下掉）。稳的写法是拿到目标**世界**变换后，
+    `local = inverse(hierarchy.get_global_transform(parent)) @ target`，写完立刻 `get_global_transform` 复核。
+50. **读网格的参考姿态要用 `RTS_COMPONENT`**：`component.get_socket_transform(bone, space)` 的 `space` 必须传
+    `unreal.RelativeTransformSpace.RTS_COMPONENT`（传 `True` 报参数转换失败；传 `RTS_WORLD` 差整个 actor 的
+    摆放位置，实测 2333 cm）。`RTS_COMPONENT` 才是和 rig 同一个空间，和 Blender 的骨架原点能对上 0.000。
+51. **`find_graph_function_header_by_name` 找不到别人 rig 里的函数**：它按 `(host_path, function_name)` 只在
+    **公开**函数库里找；瓦列里那个 `SplineIK` 不公开，`add_external_function_reference_node(host_path, ...)`
+    直接报 `Function SplineIK not found in host ...`。能用的是「从已有节点上取 header」这条路（第 45 条）。
 
 ## 18. 参照
 
 - 导出那半边：`music-doll-export-to-fbx`（闸门、父级判定、烘焙、manifest 字段含义）
-- Blender 里的控件与 `BB_` 空物体：`music-doll-instrument-controls`
+- Blender 里的控件与演员父级空物体：`music-doll-instrument-controls`
 - 插件工具集（两套、27 个工具、MCP 与 Python 的调法）：本文第 14 节
 - 工具集的逐个说明：插件里的 `Documentation/AI控制Unreal_MusicDoll工具集.md`（描述性文档，数目与清单以
   `MusicDollTools.h` / `MusicDollAssemblyTools.h` 为准）

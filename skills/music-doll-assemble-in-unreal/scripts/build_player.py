@@ -45,6 +45,7 @@ CONFIG = {
     },
     "default_material_texture": "<资产名1>",   # 表里没列到的槽位都用这张
     "instrument_class": "BeatBloomUnreal",    # 鼓手；钢琴 KeyRippleUnreal、吉他 FretDanceUnreal…
+  # 标签前缀 = 乐器缩写（BB_ 只用于架子鼓；手风琴 BP_、钢琴 KR_、弦乐 SF_、吉他 FD_、古筝 ZD_、竖琴 HG_、吹管 WR_、歌手 S_）
     "bb_label": "BB_<角色名>",
     "character_prefix": "<角色名>",
     # (标签, 资产名, socket 名)；socket 为 None 表示世界部件（挂到 BB_ 演员下面）

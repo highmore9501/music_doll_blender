@@ -10,6 +10,7 @@ import unreal
 # ============================== CONFIG ==============================
 LEVEL_PATH = "/Game/BigCollection"
 SEQUENCE_PATH = "/Game/我开始摇滚了"
+# 标签前缀 = 乐器缩写（BB_ 只用于架子鼓；手风琴 BP_、钢琴 KR_、弦乐 SF_、吉他 FD_、古筝 ZD_、竖琴 HG_、吹管 WR_、歌手 S_）
 BB_LABEL = "BB_米娅"
 
 # 演奏者数据（Unreal 坐标）：本机镜像路径；导入后属性改回惯例路径

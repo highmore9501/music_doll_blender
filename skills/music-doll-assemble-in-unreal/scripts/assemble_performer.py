@@ -1,4 +1,8 @@
-"""第 1–2 步：在 BigCollection 里搭出 BB_<角色> 一组，填好引用，加载乐器配置，并从网格生成两套 Control Rig。
+"""第 1–2 步：在 BigCollection 里搭出 <乐器前缀>_<角色> 一组，填好引用，加载乐器配置，并从网格生成两套 Control Rig。
+
+演员标签的前缀说明它演奏哪种乐器，不是通用的「演奏者」前缀：架子鼓是 `BB_`、手风琴 `BP_`、
+钢琴 `KR_`、弦乐 `SF_`、吉他 `FD_`、古筝 `ZD_`、竖琴 `HG_`、吹管 `WR_`、歌手 `S_`。
+下面的 INSTRUMENT_PREFIX 按乐器填，标签由 前缀 + 角色名 拼出来。
 
 跑之前改下面的 CONFIG。任何一步失败都写在返回的 JSON 里，不静默跳过。
 
@@ -17,7 +21,11 @@ PACKAGE_DIR = r"D:\kr_import\mia_fbx_20261129"
 FOLDER = "/Game/MyCharacters/米娅鼓手"
 KIT_RIG_FOLDER = "/Game/MusicInstructment/米娅_drumkit"
 
-BB_LABEL = "BB_米娅"
+# 演员标签 = 乐器前缀 + 角色名。前缀只能是本乐器的缩写：
+# BB_ 架子鼓 / BP_ 手风琴 / KR_ 钢琴 / SF_ 弦乐 / FD_ 吉他 / ZD_ 古筝 / HG_ 竖琴 / WR_ 吹管 / S_ 歌手
+INSTRUMENT_PREFIX = "BB_"
+ROLE_NAME = "米娅"
+PERFORMER_LABEL = INSTRUMENT_PREFIX + ROLE_NAME
 PLAYERS_FOLDER = "players"
 REFERENCE_LABEL = "BB_夜兰"          # 摆位参照：只用来取一个不重叠的位置
 OFFSET = (400.0, 0.0, 0.0)
@@ -99,10 +107,10 @@ if LEVEL_PATH.split("/")[-1] not in (current_world.get_path_name() if current_wo
 
 # ---- 清掉同名旧 actor（脚本可重复执行）----
 removed = []
-prefix = BB_LABEL.replace("BB_", "")
+prefix = ROLE_NAME
 for actor in list(actor_subsystem.get_all_level_actors()):
     label = actor.get_actor_label()
-    if label == BB_LABEL or label.startswith(prefix + "_"):
+    if label == PERFORMER_LABEL or label.startswith(prefix + "_"):
         removed.append(label)
         actor_subsystem.destroy_actor(actor)
 phase("removed_previous", removed)
@@ -122,7 +130,7 @@ snap = unreal.AttachmentRule.SNAP_TO_TARGET
 
 beat_bloom = actor_subsystem.spawn_actor_from_class(unreal.BeatBloomUnreal, target_location,
                                                     unreal.Rotator(0, 0, 0))
-beat_bloom.set_actor_label(BB_LABEL)
+beat_bloom.set_actor_label(PERFORMER_LABEL)
 
 
 def zero_relative(actor):

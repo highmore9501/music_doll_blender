@@ -14,6 +14,7 @@ import unreal
 # ============================== CONFIG ==============================
 PACKAGE_DIR = r"D:\kr_import\mia_fbx_20261129"
 RIG_SPEC_PATH = os.path.join(PACKAGE_DIR, "rig.json")
+# 标签前缀 = 乐器缩写（BB_ 只用于架子鼓；手风琴 BP_、钢琴 KR_、弦乐 SF_、吉他 FD_、古筝 ZD_、竖琴 HG_、吹管 WR_、歌手 S_）
 PERFORMER_LABEL = "BB_米娅"
 SEQUENCE_PATH = "/Game/我开始摇滚了"
 # ====================================================================

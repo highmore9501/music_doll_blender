@@ -9,6 +9,7 @@ import unreal
 
 # ============================== CONFIG ==============================
 SEQUENCE_PATH = "/Game/我开始摇滚了"
+# 标签前缀 = 乐器缩写（BB_ 只用于架子鼓；手风琴 BP_、钢琴 KR_、弦乐 SF_、吉他 FD_、古筝 ZD_、竖琴 HG_、吹管 WR_、歌手 S_）
 PERFORMER_LABEL = "BB_米娅"
 PERFORMER_RIG = "/Game/MyCharacters/米娅鼓手/米娅_Drummer_CtrlRig"
 KIT_RIG = "/Game/MusicInstructment/米娅_drumkit/米娅_DrumKit_CtrlRig"
