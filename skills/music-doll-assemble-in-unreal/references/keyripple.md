@@ -145,7 +145,7 @@ library.save_asset(sequence_path)
 
 Python 里直接调 `KeyRippleAnimationProcessor` 最省事，不用解返回结构体。走 MCP 时用
 `MusicDollToolset.MusicDollTools.GenerateKeyRippleAnimation`（不确定乐器就用自动分派的
-`GenerateAllAnimation`），返回的 `success` / `errorCount` / `log` 能直接判成败，判断口径见 SKILL.md 第 14 节。
+`GenerateAllAnimation`），返回的 `success` / `errorCount` / `log` 能直接判成败，判断口径见 `workflow.md` 第 14 节。
 旧二进制里可能没有这些工具——`unreal.MusicDollTools` 上属性不存在就退回 processor，别以为是自己调错了。
 
 正常日志里能看到：

@@ -71,7 +71,7 @@
 | `music-doll-rig` | 骨架改造 | 先把场景单位改成 0.01 米、把骨骼与网格放大 100 倍并应用缩放；再认链、造 MCH 主骨、把手臂 / 手指 / 腿的 Z 朝向对齐到规则方向、做 3% 拱形、加 IK 与复制旋转；最后补一条"腰→胸→颈"IK + 头部朝向控制链。三组断言验收，进度写回文件里的文本块，接手的人能接着干 |
 | `music-doll-instrument-controls` | 装乐器控件 | MusicDoll 初始化 → 乐器 setup all objects → 让 `controller_root` 跟到人物的颈骨 / 胸骨 / 指定锚点 → 把实际控件的位置和旋转对齐到 test 控件 → 替换人物约束里的 test 引用 → 有头部控件的乐器顺手搭上半身朝向链 → 验收并清理。内置钢琴、古筝、架子鼓、吉他、手风琴、小提琴的适配器 |
 | `music-doll-export-to-fbx` | 导出给 Unreal | 先过"单位 0.01 米 + 骨架在原点"的闸门，再把每个 mesh 分成骨骼网格 / 带形态键的部件 / 普通部件，判出它真实的父级（世界原点还是某根骨），烘焙到各自的导出空间，一个部件一个 fbx，并写一份 `manifest.json` 记录每个 fbx 该挂到哪儿。最后把这批 fbx 导回 Blender 逐顶点验收 |
-| `music-doll-assemble-in-unreal` | 在 Unreal 里组装 | 把导出的 fbx 拼成 `BB_` 层级（人物 / 乐器 / 鼓槌 / 凳子，材质接 mmd 母材质），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与骨骼控件映射，再把调好的同类乐手的图表搬过来、按导出包里的 `rig.json` 逐条复现这个人物自己的约束，最后导入演奏者数据、生成一遍动画并逐条对账验收 |
+| `music-doll-assemble-in-unreal` | 在 Unreal 里组装 | 在 `/Game/BigCollection` 里把导出的 fbx 拼成 `<乐器前缀>_<角色名>` 层级（人物 / 乐器 / 鼓槌 / 凳子），从骨骼网格生成两套 Control Rig、绑进 Sequencer、初始化控件与映射；图表借鉴同类乐手，再按导出包里的 `rig.json` 复现这个人物自己的约束；最后导入演奏者数据、生成动画。验收以「Blender 里的基准演奏姿势能在 Unreal 里复现」为准 |
 
 整条链路是这样的，每一步都有自己的验收，前一步不过后面就不该往下走。注意第 3 步是**必须由人做**的：
 
@@ -116,7 +116,7 @@ blender -b --factory-startup -P skills/music-doll-rig/scripts/rig_analyze.py -- 
 - `music-doll-rig` 已经在四个不同来源的 MMD 模型上跑通，14 条链的验收断言全过；
 - `music-doll-instrument-controls` 在同一个演奏者（米娅-星彩）的六个乐器版本上都装完并且独立验收通过了；
 - `music-doll-export-to-fbx` 在架子鼓那份文件上导出了 5 个 fbx，回导验收 92 项全过；
-- `music-doll-assemble-in-unreal` 在架子鼓（米娅）和小提琴上各走完一遍：拼装、两套 Control Rig、Sequencer 绑定、生成动画都能跑通；钢琴走它第 13b 节的变体；
+- `music-doll-assemble-in-unreal` 在架子鼓（米娅）和小提琴上各走完一遍：拼装、两套 Control Rig、Sequencer 绑定、生成动画都能跑通；钢琴走它 `references/keyripple.md` 的变体；
 - `music-doll-retarget-in-unreal` 在米娅小提琴上建好了两套 retarget 资产（标准动画包与 mixamo 各一套 IK Rig + IK Retargeter），各用一条真实动画端到端验证：肢体方向误差 ≤ 3.1°、长度一致；
 - 还没实测的形态：控制器骨架（`Skirk`）、Rigify 版骨架、大提琴与竖琴的控件安装。
 
