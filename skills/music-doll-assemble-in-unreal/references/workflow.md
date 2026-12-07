@@ -4,6 +4,27 @@
 改造记录对得上）；跨文件出现「第 N 节」时，看那个编号原来的归属：1–14、16、18 在本文件，
 15、15b、17 在 `troubleshooting.md`。
 
+## 0. 导入导出包与贴图
+
+`import_fbx.py` 读 `manifest.json` 导网格，然后导贴图。两件事都要看结果，不能只看退出码。
+
+- **网格**：每个 fbx 按 `parent.type` 决定骨骼网格 / 静态网格；带形态键的部件强制按骨骼网格导并打开
+  `skeletal_mesh_import_data.import_morph_targets`，导完数 `morph_targets`。数不够就重来，不能当没事。
+- **贴图**：遍历 manifest 的 `textures`，把 `textures/*.png` 导到 `DEST_FOLDER`——
+  **和网格同一个 Content 目录**，不建 `Textures` 子目录。资产名加 `T_` 前缀：FBX 导入会生成与材质
+  同名的资产（`体`、`颜`、`衣服`…），贴图同名会撞。原始文件名是唯一的（导出器已经处理过
+  `Image_0.001/.002` 的同名问题），不要再按 `image` 的 basename 命名。
+- **已装好的角色只补图**：`TEXTURES_ONLY = True`——不删已有资产、不重导网格，只导贴图。
+- **不接材质**：`APPLY_TEXTURES_TO_MATERIALS = False`。脚本只把材质资产列进
+  `report["steps"]["materials"]["assets"]`，贴图接法留给作者。原因见 SKILL.md 第 0.1 节。
+- **清单里没有贴图**：`manifest` 没有 `textures` 段、但 `material_textures` 里有图，脚本会在
+  `report["warnings"]` 里点名。回 Blender 重跑 `fbx_export.py`，不要拿没有贴图的包往下装。
+- **导入前先看 Blender 那边的盘点**：`material_textures` 的每个材质带 `image_details`（图名、角色、
+  节点组、原始路径、是否打包）。要更直观的表格，回导出技能跑 `fbx_analyze.py`，看
+  「材质与贴图」「贴图来源」两张表。
+- **验收**：`DEST_FOLDER` 下贴图资产数 == manifest `textures` 条数；
+  `report["steps"]["textures"]["errors"]` 为空；材质资产数量与网格数对得上（后面第 5–6 步要用）。
+
 ## 1–2. 零件拼装与两套 rig 资产
 
 `scripts/assemble_performer.py` 做完全部：清掉同名旧 actor → 生成乐器演员（按乐器取前缀）与子物体 → 填引用 → 加载乐器配置
@@ -343,7 +364,7 @@ state = assembly.inspect_assembly(performer)
 
 | 脚本 | 对应步骤 | 说明 |
 |---|---|---|
-| `import_fbx.py` | 0 | 读 `manifest.json` 导网格（骨骼/静态按清单）、导贴图、把材质接到 `M_mmd` 并设 `diffuse` |
+| `import_fbx.py` | 0 | 读 `manifest.json` 导网格（骨骼/静态按清单）；把 `textures/*.png` 导到网格同一目录（`T_` 前缀），默认不接材质 |
 | `assemble_performer.py` | 1–2 | 生成/重建乐器演员一组、填引用、按 `performer` 段找数据文件、加载配置、生成两套 rig |
 | `bind_in_sequencer.py` | 3 | 加绑定 + 建 Control Rig 轨道 |
 | `setup_control_rig.py` | 5–6 | 初始化演奏者控件、乐器控件、映射变量（含自动编译） |

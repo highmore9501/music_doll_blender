@@ -1,4 +1,4 @@
-"""只读取一遍场景：这个模型能导出成哪些 fbx、每个部件的真实父级是什么。
+"""只读取一遍场景：这个模型能导出成哪些 fbx、每个部件的真实父级是什么、每个网格上有哪些材质和贴图。
 
     blender -b --factory-startup -P fbx_analyze.py -- <模型.blend> [--out 目录]
 
@@ -98,6 +98,8 @@ def main():
                 ),
             ])
     fbx_common.print_table(["部件", "判定", "重合的祖先", "重合误差", "两帧漂移"], evidence_rows)
+
+    fbx_common.print_material_table(plan)
 
     if plan["excluded"]:
         print("")

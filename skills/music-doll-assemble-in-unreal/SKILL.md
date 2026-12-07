@@ -1,6 +1,6 @@
 ---
 name: music-doll-assemble-in-unreal
-description: 在 Unreal 的 `BigCollection` 里把一个 MusicDoll 演奏者组装起来，并让它在 Blender 里的基准演奏姿势能复现。开工先拿到这个乐手的 .blend、知道它演奏什么乐器；组装靠借鉴同乐器其它乐手的 Control Rig，实例按乐器前缀命名。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「新乐手没控件 / 不会动 / 生不出动画」「抄过来的 IK 不对」「Blender 里摆好的姿势 UE 里复现不出来」时使用。English — "assemble the performer in Unreal", "the new player has no controls / won't animate", "copy another character's rig over".
+description: 在 Unreal 的 `BigCollection` 里把一个 MusicDoll 演奏者组装起来，并让它在 Blender 里的基准演奏姿势能复现。开工先拿到这个乐手的 .blend、知道它演奏什么乐器；第 0 步导 fbx 时要把材质贴图一起导进项目（放在网格资产同一目录、加 `T_` 前缀、不自动接材质）；组装靠借鉴同乐器其它乐手的 Control Rig，实例按乐器前缀命名。当用户说「把这套 fbx 导进 UE 拼起来」「在 Unreal 里组装演奏者」「新乐手没控件 / 不会动 / 生不出动画」「抄过来的 IK 不对」「Blender 里摆好的姿势 UE 里复现不出来」「贴图没进项目 / 材质没贴图」时使用。English — "assemble the performer in Unreal", "the new player has no controls / won't animate", "copy another character's rig over", "textures missing in Unreal".
 ---
 
 # 在 Unreal 里组装 MusicDoll 演奏者
@@ -39,6 +39,31 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 └─ <角色名>_Stool              ← 凳子（静态网格）
 ```
 
+## 0.1 贴图：只放进项目，不自动接材质
+
+第 0 步除了导网格，还必须把导出包里的贴图导进项目。这件事经常被漏掉：fbx 里看着有材质，
+进 UE 却是一堆纯色，回头还得有人从头找图。
+
+- **图和网格放同一个 Content 目录**（`DEST_FOLDER`），不要建 `Textures` 子目录。作者是在
+  `<角色>` 文件夹里打开网格和材质、顺手挑贴图的，图藏在子目录里等于没有。
+- **贴图资产统一加 `T_` 前缀**（`衣服.png` → `T_衣服`）。FBX 导入会生成与材质同名的材质资产
+  （`衣服`、`颜`、`体`…），贴图直接叫同名会撞名，导入时互相覆盖。
+- **不替作者接材质**。MMD toon、PBR 多通道图、单通道粗糙度/金属度、法线是 DirectX 还是 OpenGL，
+  各家模型都不一样；自动接十有八九接错，还会把「贴图在不在」这个真问题掩盖掉。脚本只导入、
+  只报出材质资产清单，接法留给作者。`import_fbx.py` 里 `APPLY_TEXTURES_TO_MATERIALS = False`
+  就是这个约定，不要随手打开。
+- **已装好的角色只补图**：把 `TEXTURES_ONLY = True`，脚本不删已有资产、不重导网格，只把
+  `textures/*.png` 导进 `DEST_FOLDER`。给老角色修「贴图没进项目」时用这个，别为了补图把 rig 和装配重来。
+- **清单是依据**：`manifest.json` 的 `material_textures` 记了每个网格的材质和每张图的角色
+  （Base Color / toon / sphere / Normal…），`textures` 记了另存出来的 png、属于哪些材质、
+  原始文件在哪。导入脚本按 `textures` 导；清单里没有 `textures` 段但材质上挂着图，说明导出包是旧的，
+  回 Blender 重跑 `fbx_export.py`，不要静默跳过。
+- **导入后核对**：`DEST_FOLDER` 里的贴图资产数应等于清单 `textures` 的条数；
+  `report["steps"]["textures"]["errors"]` 为空；材质资产仍然在（它们由 fbx 导入生成，后面第 5–6 步要用）。
+
+`import_fbx.py` 的 `report["steps"]["textures"]["assets"]` 每条带 `asset` / `materials` / `base_color_for`，
+作者问「这张图是给哪个材质的」时直接查它，不用回 Blender。
+
 ## 1. 在 BigCollection 里组装
 
 - 关卡用 `/Game/BigCollection`（元关卡，所有乐手都在里面）。**不要给新乐手另起关卡**；
@@ -54,7 +79,8 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 
 | # | 做什么 | 脚本 |
 |---|---|---|
-| 0 | 导入导出包（fbx + 贴图 + manifest / rig.json） | `import_fbx.py` |
+| 0 | 导入导出包（fbx + manifest / rig.json） | `import_fbx.py` |
+| 0.1 | 把 `textures/*.png` 导入到网格同一目录（`T_` 前缀），不接材质 | `import_fbx.py` |
 | 1 | 填两个骨骼引用、加载乐器配置 | `assemble_performer.py` |
 | 2 | 从两个骨骼网格各生成一套 Control Rig（运行时资产） | `assemble_performer.py` |
 | 3 | 把两组骨骼加进序列、绑上 Control Rig 轨道 | `bind_in_sequencer.py` |
@@ -89,6 +115,51 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 - 乐器专属差异（钢琴 / 提琴）看 [references/keyripple.md](references/keyripple.md)、
   [references/stringflow.md](references/stringflow.md)；新增乐器也放 `references/`，不往主文件里塞。
 
+### 3.1 人物自己带的约束也要一起搬
+
+要复现的不止是我们后来加的 IK 和控件约束。人物在 Blender 里原本就有、当前还在生效的约束同样是
+Control Rig 的一部分，尤其是手这一片——漏了它们，袖子、手腕、手指就会歪：
+
+- `MD_Twist_arm.L/R`：`Copy Rotation`，源是 `左手首` / `右手首`，只取 Y 轴，从 `腕` 经 `腕捩`、`ひじ`、
+  `手捩` 一路到手掌，权重逐节递增，把翻转沿整条手臂摊开。每根骨的 `influence` 照 .blend 抄，
+  不要自己均分（米提亚是 0.2 / 0.28 / 0.36 / 0.52 / 0.44 / 0.6 / 0.68 / 0.76 / 0.92 / 0.84）。
+- `MD_Rot_arm.L/R`：`Copy Rotation`（XYZ），`手首` 跟手部控件走。
+- 五根手指的 `MD_IK_*`：三节链 + 极向量，和我们自己搭的 IK 一样要建。
+- `mmd_additional_rotation` / `mmd_tools_at_dummy`：`_dummy_*`、`_shadow_*` 与可见骨之间的附加旋转和
+  复制变换。这些喂的是袖口、披风、头发这类二次动作。别写成固定角度——它随姿态变。在 Blender 里量出来
+  的规律是：**附加旋转 = shadow 骨的世界旋转换算到 owner（未加约束时）的坐标系里**；区间比不是 1 的骨
+  （`袖2` 0.8、`ひじ補助` 0.5）再按比例缩放角度。Unreal 里就按这个规律搭：
+
+  `GetTransform(dummy, Global)` → `SetTransform(shadow, Global)`；`GetTransform(owner, Global)` →
+  `Quaternion Inverse` → `Quaternion Mul(inv(owner), shadow)` →〔`Quaternion Slerp`(单位→附加旋转, 区间比)〕→
+  `Quaternion Mul(该骨初始局部朝向, 附加旋转)` → `SetRotation(owner, LocalSpace)`。
+  `GetTransform` / `MathQuaternion*` 都是纯函数节点，没有 ExecutePin；只有 `SetTransform`、`SetRotation`
+  参与执行链。米提亚实测：写死角度时袖子差 2.3 cm，照这个结构搭完是 0.4 cm。
+
+开工时先把 .blend 里所有带约束的骨导成一张表（骨名、约束类型、目标骨、轴、权重、是否静音），
+再按表逐条落地。只搬我们自己加的那几条，是「结构对账全过、一动就歪」的常见原因。
+
+### 3.2 节点写在图里 ≠ 会执行
+
+参数读回来全对、节点也在，画面却一动不动，先怀疑**那条链根本没接执行入口**：
+
+- 从 `RigUnit_BeginExecution` 顺 ExecutePin 往上爬；`RigVMFunction_Sequence` 的 A/B/C… 引脚按字母顺序
+  执行，空着的引脚什么都不跑。
+- 一行排查：把所有节点的 `<node>.ExecutePin` 收成一个集合，减掉所有链接里的 target，剩下的就是
+  「没有任何执行输入」的节点；它若正好是某条链的链头，整条链都不会执行。
+- 米提亚的手部链就是这么死的：链头 `CopyRotation_7` 的 ExecutePin 没有上游，14 条扭转复制旋转
+  从建起来那天起没执行过；后来给袖子补的 6 条 Set Rotation 又挂在这条死链尾巴上，自然一起不动。
+
+### 3.3 静止帧对、播放就飘：看「本帧谁先谁后」
+
+同一个 rig，拖时间轴停住是对的，一按播放就整体漂到乐器上——这类症状几乎都是**同一帧内的读写顺序**
+问题：某个节点把控件搬到骨头上，而另一个节点（皮带/样条这类吃控件的解算）在它之前跑。于是第一次
+求值用的是控件初始位置（静止帧正确），从第二帧起控件已经在骨头那儿，解算就跟着跑偏。判断办法：找出
+这些控件是谁的子级、谁每帧在改它们，再看执行链里谁先谁后。米提亚的皮带就是这么飘到琴上的：皮带
+控件挂在 `left_bone` 控件下，而分支末尾两处 `Set Transform` 每帧把 `left_bone`/`right_bone` 控件同步到
+同名骨骼（那两根骨挂在风箱链下），偏偏排在 `BeltSplineIK` 之后。Blender 里 `left_bone` 是独立空物体、
+不吃这种同步，把两处同步的 Weight 置 0 即恢复。
+
 ## 4. 验收：拿基准姿势对账
 
 结构对账（控件数、映射条数、节点数）只证明「图里的引用都指向存在的骨头」，不证明它动得对。
@@ -101,6 +172,22 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 
 Unreal 侧两个硬细节：离线求值用 `execute("Forwards Solve")`（`"Update"` 不求解）；写控件
 **只写 current、不写 initial**——IK 会读目标/极向量控件的初始变换当参考，一起写会解成另一套构型。
+
+**运行时资产（ControlRigRuntimeAsset）怎么离线求值**：它没有 `generated_class()`，`verify_pose_ue.py`
+那套 `new_object(rig.generated_class())` 用不了。改走组件：
+
+```python
+component = unreal.new_object(unreal.ControlRigComponent, actor)     # 不需要 register_component
+reference = unreal.ControlRigAssetStrongReference()
+reference.import_text('(ControlRigAsset="/Game/.../xxx_CtrlRig_Asset")')   # 字段名就是 ControlRigAsset
+component.set_control_rig_asset_reference(reference)
+component.initialize()
+rig = component.get_control_rig()
+rig.execute("Construction"); rig.execute("Forwards Solve")
+```
+
+`ControlRigAssetStrongReference` 的字段在 Python 里没有可写的 editor property（`set_editor_property`
+会报「找不到属性」），只能靠 `import_text` 塞进去；塞好后 `export_text()` 能看到解析出的对象路径。
 
 判读：
 

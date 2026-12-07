@@ -21,7 +21,7 @@
 | body（骨骼网格） | `/Game/MyCharacters/<角色>/` | 30 个形态键、32 个材质槽 |
 | keys（骨骼网格） | `/Game/MusicInstructment/<角色>_piano/` | 87 个形态键（每个键一个）、87 个材质槽 |
 | keybody / 水晶钢琴（静态网格） | 同上 | 顶点数、包围盒是否合理 |
-| 贴图 | `<角色>/Textures/` | 19 张 |
+| 贴图 | 与对应网格同一个目录（`T_` 前缀）：body 在 `/Game/MyCharacters/<角色>/`，钢琴件在 `/Game/MusicInstructment/<角色>_piano/` | 19 张；不要建 `Textures` 子目录 |
 
 用默认的 `AssetImportTask` 导入，不要一上来就设 `FbxImportUI`——设了会丢形态键（见通用踩坑）。
 导入后逐个数 `morph_targets`，数量不对就换强制骨骼网格再试。

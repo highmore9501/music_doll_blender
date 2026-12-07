@@ -11,7 +11,7 @@
 |---|---|---|---|
 | `米娅-星彩_violin_Body.fbx` | 骨骼网格 | 人物本体，30 形态键 / 32 材质 | 32 个材质槽与钢琴 body **同名同序**，直接把钢琴那套 `materials` 赋过来；不要用 fbx 里那 32 个纯色实例 |
 | `米娅-星彩_strings.fbx` | 带形态键的骨骼网格 | 琴弦，1 根根骨 | 必须显式 `import_morph_targets=True`，见下 |
-| `米娅-星彩_violin.fbx` | 静态网格 | 琴身，挂骨 `首` | 材质 `xiaotiqin.001` / `01___Default`，按 manifest 的 `base_color` 接 `diffuse` |
+| `米娅-星彩_violin.fbx` | 静态网格 | 琴身，挂骨 `首` | 材质 `xiaotiqin.001` / `01___Default`，贴图放同目录；哪张是底图看 manifest 的 `base_color`，材质由作者手接 |
 | `米娅-星彩_bow.fbx` | 静态网格 | 琴弓，挂骨 `bow` | 材质 `xiaotiqin.002` |
 
 **形态键**：UE 5.8 的 `FbxImportUI` 没有 `import_morph_targets` 字段，它在
@@ -32,7 +32,8 @@ UE 只保留 80 个（`s1Basis/s2Basis/s3Basis` 这 3 个基准键被丢掉，�
 
 **贴图重名**：琴身/琴弓的 `Image_0.001/.002/.003` 在 manifest 里 `name` 都是 `Image_0`。
 导入时按 `name` 命名会互相覆盖；要用**文件名**（`Image_0.png` / `Image_0_2.png` /
-`Image_0_3.png`）做资产名，再按 `base_color` 逐条接材质。
+`Image_0_3.png`）做资产名，再加 `T_` 前缀、放到与网格同一个目录。哪张是 Base Color 看
+manifest 的 `base_color`；材质本身由作者手接，不要自动接。
 
 **琴弦材质**：`strings_Mia` 源网格没有材质槽，UE 里会是一个默认材质。给它
 `/Game/MusicInstructment/优菈_violin/metal_string`。`SkeletalMesh.materials` 是

@@ -468,27 +468,134 @@ def mesh_role(mesh_obj):
     return "static"
 
 
-def material_texture_report(mesh_obj):
-    """每个材质的贴图情况：只有走标准 Principled BSDF 的贴图，FBX 才带得出去。
+def image_source_report(image):
+    """一张 image datablock 的来源：文件里的路径、解析后的盘上路径、是否打包、尺寸。
 
-    mmd_tools 的 toon 材质用的是 `mmd_shader` / `mmd_base_tex` 这类自建节点组，
-    Blender 的 FBX 导出器找不到它们，贴图不会进 fbx（实测：米娅的 32 个身体材质全部如此，
-    鼓台的 5 个标准材质正常带出 10 张图）。
+    `filepath` 是 .blend 里记的原始路径（可能是 `//..\\raw\\衣服.png` 这种相对路径），
+    `resolved` 是 `bpy.path.abspath` 之后的结果。打包进 .blend 的图（MMD 转换来的模型几乎全是）
+    通常 `resolved` 指向一个已经不存在的目录，但像素数据还在，导出时能另存成 png。
+    """
+    filepath = image.filepath or ""
+    resolved = bpy.path.abspath(filepath) if filepath else ""
+    return {
+        "filepath": filepath,
+        "resolved": resolved,
+        "exists": bool(resolved) and os.path.exists(resolved),
+        "packed": image.packed_file is not None,
+        "source": image.source,
+        "size": list(image.size),
+        "colorspace": image.colorspace_settings.name,
+    }
+
+
+def iter_material_image_nodes(node_tree, group_path="", visited=None):
+    """递归找材质里的 image 节点，连同它所在的节点组路径一起返回。
+
+    不能只看 `material.node_tree.nodes`：mmd_tools 的 toon 材质有的把贴图放在顶层
+    （`mmd_base_tex` / `mmd_toon_tex`），也有塞进节点组里的；只扫顶层会漏掉后者。
+    这里沿 GROUP 节点往下走，`group_path` 记下「在哪个组里」，后面写清单和排查都用得上。
+    """
+    if node_tree is None:
+        return
+    if visited is None:
+        visited = set()
+    if node_tree.name in visited:
+        return
+    visited.add(node_tree.name)
+    for node in node_tree.nodes:
+        if getattr(node, "image", None) is not None:
+            yield node, group_path
+        if node.type == "GROUP" and node.node_tree is not None:
+            yield from iter_material_image_nodes(
+                node.node_tree, group_path + "/" + node.name, visited
+            )
+
+
+def principled_socket_roles(node_tree):
+    """顶层 Principled BSDF 的「image 节点名 → 接在哪个输入口」。
+
+    贴图不一定直接接在 Principled 上：法线图通常先过一个 Normal Map 节点。这里从每个输入口
+    往上走几层，遇到 image 节点就记成该输入口的名字（Normal / Base Color / Roughness…）。
+    """
+    roles = {}
+    for node in node_tree.nodes:
+        if node.type != "BSDF_PRINCIPLED":
+            continue
+        for socket in node.inputs:
+            for link in socket.links:
+                stack = [(link.from_node, 0)]
+                visited = set()
+                while stack:
+                    upstream, depth = stack.pop()
+                    if upstream.name in visited:
+                        continue
+                    visited.add(upstream.name)
+                    if getattr(upstream, "image", None) is not None:
+                        roles.setdefault(upstream.name, socket.name)
+                        continue
+                    if depth >= 4:
+                        continue
+                    for input_socket in upstream.inputs:
+                        for upstream_link in input_socket.links:
+                            stack.append((upstream_link.from_node, depth + 1))
+    return roles
+
+
+def material_image_role(node, socket_roles):
+    """贴图在这份材质里干什么用：MMD 的 base/toon/sphere，或标准材质的输入口名。"""
+    if node.name in socket_roles:
+        return socket_roles[node.name]
+    node_name = node.name.lower()
+    if "base_tex" in node_name:
+        return "base_color"
+    if "toon" in node_name:
+        return "toon"
+    if "sphere" in node_name:
+        return "sphere"
+    return "image"
+
+
+def material_texture_report(mesh_obj):
+    """每个材质的贴图情况：有哪些图、各是干什么用的、原始文件在哪。
+
+    「FBX 带不带得出去」和「贴图有没有」是两件事，这里分开记：
+    - `exportable`：材质有没有标准 Principled BSDF。只有这种材质，FBX 才会把贴图嵌进去；
+    - `image_details`：沿节点组递归找到的每一张图，含 role、节点名、组路径、原始文件路径、
+      是否打包、盘上还在不在。MMD toon 材质的贴图带不进 FBX，但 `fbx_export.py` 会另存到
+      `textures/`，UE 侧再放进项目，供人手工接材质。
     """
     report = {}
     for slot in mesh_obj.material_slots:
         material = slot.material
-        if material is None or not material.use_nodes:
+        if material is None or not material.use_nodes or material.node_tree is None:
             continue
-        images = [
-            node.image.name for node in material.node_tree.nodes
-            if getattr(node, "image", None) is not None
-        ]
+        nodes = list(material.node_tree.nodes)
+        has_principled = any(node.type == "BSDF_PRINCIPLED" for node in nodes)
+        has_mmd = any(
+            node.type == "GROUP"
+            and node.node_tree is not None
+            and "mmd" in node.node_tree.name.lower()
+            for node in nodes
+        )
+        socket_roles = principled_socket_roles(material.node_tree)
+        details = []
+        images = []
+        for node, group_path in iter_material_image_nodes(material.node_tree):
+            image = node.image
+            detail = {
+                "image": image.name,
+                "node": node.name,
+                "group": group_path or None,
+                "role": material_image_role(node, socket_roles),
+            }
+            detail.update(image_source_report(image))
+            details.append(detail)
+            if image.name not in images:
+                images.append(image.name)
         if not images:
             continue
-        has_principled = any(node.type == "BSDF_PRINCIPLED" for node in material.node_tree.nodes)
         base_color = []
-        for node in material.node_tree.nodes:
+        for node in nodes:
             if node.type != "BSDF_PRINCIPLED":
                 continue
             socket = node.inputs.get("Base Color")
@@ -497,13 +604,119 @@ def material_texture_report(mesh_obj):
             for link in socket.links:
                 upstream = link.from_node
                 if getattr(upstream, "image", None) is not None:
-                    base_color.append(upstream.image.name)
+                    if upstream.image.name not in base_color:
+                        base_color.append(upstream.image.name)
+        # MMD 材质的「Base Color」就是 mmd_base_tex 那张图；接材质时优先用它。
+        for detail in details:
+            if detail["role"] == "base_color" and detail["image"] not in base_color:
+                base_color.append(detail["image"])
         report[material.name] = {
+            "shader": "mmd" if has_mmd else ("principled" if has_principled else "other"),
             "images": images,
             "base_color": base_color,
             "exportable": has_principled,
+            "image_details": details,
         }
     return report
+
+
+def format_texture_source(detail):
+    """一张贴图「在哪」：原始路径 + 是否打包 + 盘上还在不在。"""
+    source = detail.get("resolved") or detail.get("filepath") or "（没有文件路径）"
+    flags = []
+    if detail.get("packed"):
+        flags.append("已打包进 .blend")
+    if not detail.get("exists"):
+        flags.append("原始文件不在盘上")
+    suffix = f"（{'，'.join(flags)}）" if flags else ""
+    return f"{source}{suffix}"
+
+
+def format_material_roles(info):
+    """这份材质里每张图干什么用：base_color=衣服.png；toon=toon2.png …"""
+    return "；".join(
+        f"{detail.get('role') or 'image'}={detail['image']}"
+        for detail in (info.get("image_details") or [])
+    ) or "—"
+
+
+def print_material_table(plan):
+    """导出的那些 mesh 上有哪些材质、每个材质的贴图打哪来。
+
+    拆成两张表：先按材质看「谁用哪张图」，再按贴图看「文件在哪、被谁用」。
+    把路径塞进材质表会让 30 多个材质各重复一遍同样的长路径，反而看不清。
+    """
+    material_rows = []
+    textures = {}
+    for unit in plan["units"]:
+        for record in unit["meshes"]:
+            report = record.get("material_textures") or {}
+            seen_materials = set()
+            for material_name in record.get("materials") or []:
+                if not material_name or material_name in seen_materials:
+                    continue
+                seen_materials.add(material_name)
+                info = report.get(material_name)
+                if info is None:
+                    material_rows.append([
+                        record["object"], material_name, "无贴图", "—", "—",
+                    ])
+                    continue
+                shader = {"mmd": "MMD toon", "principled": "标准 PBR", "other": "其它"}.get(
+                    info.get("shader"), info.get("shader")
+                )
+                material_rows.append([
+                    record["object"],
+                    material_name,
+                    shader,
+                    "、".join(info.get("base_color") or []) or "—",
+                    format_material_roles(info),
+                ])
+                for detail in info.get("image_details") or []:
+                    entry = textures.setdefault(
+                        detail["image"], {"detail": detail, "materials": set()}
+                    )
+                    entry["materials"].add(material_name)
+
+    print("")
+    print(f"== 材质与贴图（{len(material_rows)} 个材质，{len(textures)} 张图）==")
+    if not material_rows:
+        if any(unit["meshes"] for unit in plan["units"]):
+            print("  （导出的网格上没有材质槽）")
+        else:
+            print("  （没有可导出的部件；先解决上面的闸门，或用 --armature 指定是哪一套骨架）")
+        return
+    print_table(["部件", "材质", "着色", "Base Color", "各贴图的用途"], material_rows)
+
+    if not textures:
+        return
+    print("")
+    print("== 贴图来源（导出时另存到 textures/，UE 里放进资产同目录） ==")
+    texture_rows = []
+    for image_name in sorted(textures):
+        entry = textures[image_name]
+        detail = entry["detail"]
+        size = detail.get("size") or [0, 0]
+        used = sorted(entry["materials"])
+        used_text = "、".join(used[:6]) + (f" 等 {len(used)} 个" if len(used) > 6 else "")
+        texture_rows.append([
+            image_name,
+            format_texture_source(detail),
+            f"{size[0]}x{size[1]}",
+            used_text,
+        ])
+    print_table(["贴图", "原始位置", "尺寸", "用在哪些材质"], texture_rows)
+
+    missing = sorted(
+        image_name
+        for image_name, entry in textures.items()
+        if not entry["detail"].get("exists")
+    )
+    if missing:
+        print(
+            f"  注：{len(missing)} 张图的原始文件不在盘上（多数是打包进 .blend 的 MMD 贴图）；"
+            "导出时会从 image datablock 另存成 textures/*.png，不影响进 UE。"
+        )
 
 
 def material_image_names(mesh_obj):
@@ -916,8 +1129,8 @@ def build_plan(scene, options):
             if record.get("textures_not_exportable"):
                 plan["warnings"].append(
                     f"{record['object']}：{record['textures_not_exportable']} 个材质用的是 mmd_tools 的 "
-                    f"toon 节点（mmd_shader / mmd_base_tex），FBX 带不走它们的贴图，导出后这些材质是纯色。"
-                    f"要带贴图，先把材质换成标准的 Principled BSDF + Image Texture。"
+                    f"toon 节点（mmd_shader / mmd_base_tex），FBX 带不走它们的贴图，进 UE 后这些材质是纯色。"
+                    f"贴图本身仍会另存到 textures/ 并记进 manifest，UE 侧放进项目后由人手工接材质。"
                 )
 
     plan["ok"] = all(gate["ok"] for gate in plan["gates"])

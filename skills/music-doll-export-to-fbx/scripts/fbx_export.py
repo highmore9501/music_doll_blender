@@ -2,11 +2,13 @@
 
     blender -b --factory-startup -P fbx_export.py -- <模型.blend> [--out 目录] [--dry-run]
 
-做三件事：
+做四件事：
 
 1. 先跑一遍 fbx_analyze 的所有闸门（单位、骨架原点、骨骼网格变换、每个部件的真实父级）；
 2. 一个部件一个 fbx：骨骼网格连骨架一起导；其余每个 mesh 复制一份、把「它的导出空间」应用进顶点再导；
-3. 写 manifest.json：每个 fbx 是什么类别、要挂到世界原点还是哪根骨、顶点/形态键/材质各多少。
+3. 写 manifest.json：每个 fbx 是什么类别、要挂到世界原点还是哪根骨、顶点/形态键/材质各多少，
+   以及每个材质的贴图来源（原始路径 / 是否打包 / 盘上还在不在）；
+4. 把导出部件用到的贴图另存到 textures/*.png（打包在 .blend 里的也能存），供 UE 侧放进资产同目录。
 
 不修改、不保存源 .blend（所有改动只发生在内存里，进程结束就没了）。
 """
@@ -45,28 +47,40 @@ def print_unit_table(plan):
 
 
 def collect_texture_usage(plan):
-    """材质 → 贴图文件：只收导出部件真正用到的图。"""
+    """材质 → 贴图文件：只收导出部件真正用到的图，并记下谁拿它当 Base Color。"""
     usage = {}
     for unit in plan["units"]:
         for record in unit["meshes"]:
             for material_name, info in (record.get("material_textures") or {}).items():
                 for image_name in info.get("images", []):
-                    usage.setdefault(image_name, set()).add(material_name)
+                    bucket = usage.setdefault(
+                        image_name, {"materials": set(), "base_color_for": set()}
+                    )
+                    bucket["materials"].add(material_name)
+                    if image_name in (info.get("base_color") or []):
+                        bucket["base_color_for"].add(material_name)
     return usage
 
 
 def export_textures(plan, out_dir):
-    """把用到的图从 .blend 里另存成 png，随 fbx 一起给 Unreal。"""
+    """把用到的图从 .blend 里另存成 png，随 fbx 一起给 Unreal。
+
+    图可能打包在 .blend 里、原始路径早已不存在（MMD 转换来的模型几乎都是这样），所以不能直接
+    复制文件，要按 image datablock 另存。返回 (写出的清单, 失败的清单)：失败也要进 manifest，
+    否则「贴图少了几张」在 UE 侧只会表现成材质灰掉，查不到原因。
+    """
     usage = collect_texture_usage(plan)
     if not usage:
-        return []
+        return [], []
     texture_dir = os.path.join(out_dir, "textures")
     os.makedirs(texture_dir, exist_ok=True)
     written = []
+    failures = []
     used_names = set()
     for image_name in sorted(usage):
         image = bpy.data.images.get(image_name)
         if image is None:
+            failures.append({"image": image_name, "error": "image datablock 不存在"})
             continue
         safe_name = os.path.splitext(os.path.basename(image_name.replace("\\", "/")))[0]
         unique_name = safe_name
@@ -81,16 +95,29 @@ def export_textures(plan, out_dir):
             image.save(filepath=path, save_copy=True)
         except Exception as error:
             print(f"  ! 贴图 {image_name} 另存失败：{error}")
+            failures.append({"image": image_name, "error": str(error)[:200]})
             continue
+        source = fbx_common.image_source_report(image)
+        materials = sorted(usage[image_name]["materials"])
         written.append({
             "image": image_name,
             "file": "textures/" + file_name,
             "name": safe_name,
-            "materials": sorted(usage[image_name]),
+            "materials": materials,
+            "base_color_for": sorted(usage[image_name]["base_color_for"]),
+            "source": source["resolved"] or source["filepath"],
+            "source_path": source["filepath"],
+            "source_exists": source["exists"],
+            "packed": source["packed"],
+            "colorspace": source["colorspace"],
+            "size": source["size"],
             "bytes": os.path.getsize(path),
         })
-        print(f"  贴图 {safe_name}.png（{os.path.getsize(path) / 1024:.0f} KB）")
-    return written
+        print(
+            f"  贴图 {safe_name}.png（{os.path.getsize(path) / 1024:.0f} KB，"
+            f"{len(materials)} 个材质用）"
+        )
+    return written, failures
 
 
 def main():
@@ -117,6 +144,7 @@ def main():
 
     print("")
     print_unit_table(plan)
+    fbx_common.print_material_table(plan)
 
     if options["dry_run"]:
         print(f"\n--dry-run：只演算，不写文件。目标目录 {out_dir}")
@@ -242,9 +270,17 @@ def main():
         manifest["units"].append(unit)
 
     manifest["assembly"] = build_assembly_section(manifest["units"])
-    manifest["textures"] = export_textures(plan, out_dir)
+    textures, texture_failures = export_textures(plan, out_dir)
+    manifest["textures"] = textures
+    manifest["texture_failures"] = texture_failures
     fbx_common.save_json(os.path.join(out_dir, "manifest.json"), manifest)
     fbx_common.save_json(os.path.join(out_dir, "rig.json"), rig_spec)
+
+    if texture_failures:
+        print("")
+        print(f"提醒：{len(texture_failures)} 张贴图没能另存成 png，UE 侧会缺这几张：")
+        for failure in texture_failures:
+            print(f"  · {failure['image']}：{failure['error']}")
 
     print("")
     print("== 装配清单 ==")
@@ -261,6 +297,11 @@ def main():
         print(f"  {unit['file']} → {how}")
     print("")
     print(f"输出目录：{out_dir}")
+    if manifest["textures"]:
+        print(
+            f"贴图 {len(manifest['textures'])} 张 → UE 侧导入到网格所在的同一个 Content 目录"
+            f"（资产名加 T_ 前缀），不要建 Textures 子目录，也不要自动接材质。"
+        )
     print("下一步：跑 fbx_verify.py 把这批 fbx 导回 Blender 逐顶点核对。")
 
 

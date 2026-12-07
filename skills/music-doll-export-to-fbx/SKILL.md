@@ -1,6 +1,6 @@
 ---
 name: music-doll-export-to-fbx
-description: 把 MusicDoll 的演奏者 / 乐器 / 零配件导出成一组 fbx，供 Unreal 组装整个人物：先过「单位 0.01 米 + 骨架在原点」闸门，再把每个 mesh 分成「骨骼网格 / 带形态键的部件 / 普通部件」，判出它的真实父级（世界原点还是某根骨），烘焙到各自的导出空间，一个 fbx 一个部件，写一份 manifest.json 记录每个 fbx 要挂到哪儿，再写一份 rig.json 记下这个演奏者身上的约束（IK 链、复制旋转权重、骨↔控件对应）和数据文件路径，顺带把用到的贴图导成 png；最后把这批 fbx 导回 Blender 逐顶点验收。当用户说「导出 fbx」「导到 Unreal」「把这套鼓导出去」「准备进 UE 的资产」「把模型拆成 fbx」时使用。English trigger phrases — "export this performer for Unreal", "one fbx per part with a manifest", "prepare the assets for UE", "why is the scale wrong after export", "split the model into fbx".
+description: 把 MusicDoll 的演奏者 / 乐器 / 零配件导出成一组 fbx，供 Unreal 组装整个人物：先过「单位 0.01 米 + 骨架在原点」闸门，再把每个 mesh 分成「骨骼网格 / 带形态键的部件 / 普通部件」，判出它的真实父级（世界原点还是某根骨），烘焙到各自的导出空间，一个 fbx 一个部件，写一份 manifest.json 记录每个 fbx 要挂到哪儿，再写一份 rig.json 记下这个演奏者身上的约束（IK 链、复制旋转权重、骨↔控件对应）和数据文件路径；同时盘点每个导出网格上有什么材质、每个材质的贴图在哪（含打包进 .blend、原始路径已失效的 MMD 贴图），把用到的图另存成 textures/ 并记进清单，供 Unreal 侧放进资产同目录手工接材质；最后把这批 fbx 导回 Blender 逐顶点验收。当用户说「导出 fbx」「导到 Unreal」「把这套鼓导出去」「准备进 UE 的资产」「把模型拆成 fbx」「贴图在哪/贴图没带出去」时使用。English trigger phrases — "export this performer for Unreal", "one fbx per part with a manifest", "prepare the assets for UE", "why is the scale wrong after export", "split the model into fbx", "where did the textures go".
 ---
 
 # MusicDoll 导出 FBX
@@ -68,8 +68,36 @@ blender -b -P scripts/parent_binding_check.py -- "演奏者目录" --json 报告
 它和导出闸门用同一份判据（`fbx_common.parent_binding_offenders`），所以「本地查过是干净的」
 就等于「导出闸门会放行」。
 
-## 三类 mesh
+## 材质与贴图：导出前先盘一遍
 
+导出不只是把网格搬出去。UE 那边要手改材质，就必须知道两件事：**这些 mesh 上各有哪些材质**、
+**每个材质的贴图原来在哪**。`fbx_analyze.py` 和 `fbx_export.py` 都会打印这张盘点表；
+导出时再把图另存成 `textures/*.png`、把来源写进 manifest。
+
+盘的是**要导出的那些 mesh**（`plan.json` 的 `units`），不是场景里全部物体：
+
+| 看什么 | 在哪看 | 说明 |
+|---|---|---|
+| 每个部件有哪些材质 | `== 材质与贴图 ==` 表 | 一行一个材质；「着色」分 MMD toon / 标准 PBR / 其它 |
+| 每张图在这份材质里干什么 | 同一张表的「各贴图的用途」列 | `base_color=衣服.png`、`toon=toon2.png`、`sphere=mc3.png`；标准材质显示接的输入口（Base Color / Normal / Roughness…） |
+| 贴图的原始文件在哪 | `== 贴图来源 ==` 表 | 原始路径、尺寸、被哪些材质共用；标出「已打包进 .blend」「原始文件不在盘上」 |
+| 文件到底带不带得走 | manifest 的 `material_textures` / `textures` | 见下面「输出」两节 |
+
+**不能只扫顶层节点。** mmd_tools 的 toon 材质有的把贴图直接放在顶层（`mmd_base_tex` /
+`mmd_toon_tex` 这类节点），也有塞进节点组里的；只扫 `material.node_tree.nodes` 会漏掉后者。
+`fbx_common.material_texture_report` 是沿 GROUP 节点递归找的，每张图还记了 `group`（在哪个组里）。
+
+**原始路径经常是假的。** MMD 转换来的模型几乎都是「图打包进 .blend、`filepath` 指向一个早就不存在
+的 raw 目录」。这不是错，像素数据还在，`image.save()` 能另存出 png。所以清单里同时记：
+`filepath`（.blend 里写的）、`resolved`（解析后的绝对路径）、`exists`（盘上还在不在）、`packed`。
+看到「原始文件不在盘上」不要慌，只要 `textures/` 里导出了就行。
+
+**这一步的结论要带到 UE 导入**：导入完成后，贴图要放进**网格资产所在的同一个 Content 目录**
+（不是 `Textures` 子目录），且**不替作者接材质**——具体接法因模型而异（MMD toon、PBR 的多通道图、
+单通道粗糙度…），自动接只会接错。作者拿到同目录的贴图后自己挑。做法见组装技能
+`music-doll-assemble-in-unreal` 的第 0 步。
+
+## 三类 mesh
 `fbx_analyze.py` 先按结构判类，不靠名字：
 
 | 类别 | 判据 | 怎么导 |
@@ -183,10 +211,10 @@ $skill   = "<仓库目录>\skills\music-doll-export-to-fbx\scripts"
 ```
 
 ```powershell
-# 1) 只看：分几类、每个部件的真实父级是什么、闸门过不过（只读，不改文件）
+# 1) 只看：分几类、每个部件的真实父级、闸门过不过、每个网格有哪些材质和贴图来源（只读，不改文件）
 & $blender -b --factory-startup -P "$skill\fbx_analyze.py" -- "<模型.blend>" --out "<输出目录>"
 
-# 2) 导出：一个部件一个 fbx + manifest.json
+# 2) 导出：一个部件一个 fbx + manifest.json + textures/（贴图从 .blend 里另存）
 & $blender -b --factory-startup -P "$skill\fbx_export.py" -- "<模型.blend>" --out "<输出目录>"
 
 # 3) 验收：把这批 fbx 导回空场景，逐顶点 / 逐骨和源文件比
@@ -248,11 +276,32 @@ $skill   = "<仓库目录>\skills\music-doll-export-to-fbx\scripts"
     "stability": {"frames": [12730, 14444], "translation_mm": 0.0, "rotation_deg": 0.0, "ok": true},
     "bake_matrix": [[...]],
     "bake_deviation_mm": 0.00006,
-    "vertices": 77, "shape_keys": [], "materials": ["lambert1.001"]
+    "vertices": 77, "shape_keys": [], "materials": ["lambert1.001"],
+    "material_textures": {
+      "lambert1.001": {
+        "shader": "principled",
+        "images": ["lambert1_base.png"],
+        "base_color": ["lambert1_base.png"],
+        "exportable": true,
+        "image_details": [{
+          "image": "lambert1_base.png", "node": "Image Texture", "group": null,
+          "role": "Base Color", "filepath": "//textures/lambert1_base.png",
+          "resolved": "H:/.../textures/lambert1_base.png", "exists": true,
+          "packed": false, "size": [1024, 1024], "colorspace": "sRGB"
+        }]
+      }
+    }
   }],
   "bytes": 29468, "sha256": "…"
 }
 ```
+
+`material_textures` 是「这个 mesh 上有哪些材质、每个材质的贴图在哪」的权威记录：
+`shader` 是 `mmd` / `principled` / `other`；`images` 是这个材质用到的图；`base_color` 是应该接
+Base Color 的那几张（MMD 材质取 `mmd_base_tex`）；`exportable` 表示 FBX 能不能把贴图带进去
+（只有标准 Principled 能）；`image_details` 每张图一条，含角色（`role`）、所在节点 / 节点组、
+原始路径、是否打包、盘上还在不在、尺寸和色彩空间。顶层 `textures` 是「已经另存成 png 的图」，
+`texture_failures` 是「想存但没存成」的图。
 
 `parent.type` 只有三种，UE 那边的动作也就三种：
 
@@ -288,8 +337,14 @@ UE 的 Control Rig 要按它一条条复现，而不是拿别的乐手的图只�
 
 ## 输出：textures/
 
-用到多少张图就导出多少张 png（`manifest.json` 的 `textures` 段记下每张图属于哪些材质、哪张接在 Base Color 上）。
-MMD 的 toon 材质走的是 `mmd_shader` 节点组，FBX 带不走贴图；有这批 png，UE 那边就不用人工对着材质名贴图了。
+用到多少张图就导出多少张 png，名字取 image datablock 的 basename（同名自动加 `_2`、`_3`，见坑 13）。
+`manifest.json` 的 `textures` 段每张图记：`file`（`textures/xxx.png`）、`image`（Blender 里的名字）、
+`materials`（哪些材质用）、`base_color_for`（哪些材质拿它当 Base Color）、`source`（原始文件路径）、
+`packed`（是不是打包在 .blend 里）、`size`、`colorspace`。另存失败的不静默丢，进 `texture_failures`。
+
+MMD 的 toon 材质走 `mmd_shader` 节点组，FBX 带不走；但图本身会被这套流程另存出来。UE 侧把
+`textures/` 里的 png 导入到**网格资产同一个 Content 目录**，作者打开材质直接挑——不要指望 FBX
+自带的材质，也不要在导入脚本里猜着接。
 
 ## 验收：把 fbx 导回来比
 
@@ -374,10 +429,10 @@ MMD 的 toon 材质走的是 `mmd_shader` 节点组，FBX 带不走贴图；有�
 skills/music-doll-export-to-fbx/
   SKILL.md
   scripts/
-    fbx_common.py   闸门 / 分类 / 父级判定 / 父级绑定判据 / 烘焙 / 导出 / 写清单（三份脚本共用）
+    fbx_common.py   闸门 / 分类 / 父级判定 / 父级绑定判据 / 材质贴图盘点 / 烘焙 / 导出 / 写清单（三份脚本共用）
     fbx_rigspec.py  只读：约束 → rig.json（IK 链 / 复制旋转 / 骨↔控件映射 / 数据文件路径）
-    fbx_analyze.py  只读体检：分类表 + 父级证据 + plan.json
-    fbx_export.py   执行：烘焙 + 逐部件导出 + manifest.json + rig.json + textures/
+    fbx_analyze.py  只读体检：分类表 + 父级证据 + 材质与贴图表 + plan.json
+    fbx_export.py   执行：烘焙 + 逐部件导出 + 贴图另存 + manifest.json + rig.json + textures/
     fbx_verify.py   验收：导回空场景逐项比 + verify.json
     parent_binding_check.py  只读：单独查父级绑定（单文件或整个目录），与导出闸门同一判据
 ```
