@@ -219,7 +219,7 @@ rig.execute("Construction"); rig.execute("Forwards Solve")
 
 - [references/workflow.md](references/workflow.md)：每一步的 API、数据文件、无头与作业投递、
   MCP/Python 工具集（27 个工具）与判定字段。
-- [references/troubleshooting.md](references/troubleshooting.md)：验收清单、姿态对账实测表、51 条踩坑。
+- [references/troubleshooting.md](references/troubleshooting.md)：验收清单、姿态对账实测表、53 条踩坑。
 - [references/keyripple.md](references/keyripple.md) / [references/stringflow.md](references/stringflow.md)：
   钢琴 / 提琴专属流程。
 - 导出那半边：`music-doll-export-to-fbx`；Blender 里的控件安装：`music-doll-instrument-controls`。

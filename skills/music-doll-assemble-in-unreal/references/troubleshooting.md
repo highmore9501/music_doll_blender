@@ -262,3 +262,18 @@ instance.execute("Forwards Solve")    # ← 事件名带空格，不是 "Update"
 51. **`find_graph_function_header_by_name` 找不到别人 rig 里的函数**：它按 `(host_path, function_name)` 只在
     **公开**函数库里找；瓦列里那个 `SplineIK` 不公开，`add_external_function_reference_node(host_path, ...)`
     直接报 `Function SplineIK not found in host ...`。能用的是「从已有节点上取 header」这条路（第 45 条）。
+52. **Control Rig 是「照你画的图、一帧跑一遍」，Blender 是「按依赖求值」——这个差异最典型的症状是
+    「静止帧对、一按播放就飘」。** 实例：米提亚的皮带控件（`left_belt_*_ctrl`）是 `left_bone` 控件的子级；
+    rig 第一条分支末尾有两处 `Set Transform`，每帧把 `left_bone` / `right_bone` 控件写成同名骨骼的变换，
+    而那两根骨挂在风箱链 `bellow_chain_00` / `bellow_chain_13` 下；`BeltSplineIK` 又排在同步**之前**。
+    于是第一次求值用控件初始位置（腰侧，看着对），从第二帧起锚点已经被搬到琴上，整条带子跟着过去。
+    Blender 里 `left_bone` 是没父级、没约束的空物体，压根没有这种同步——**这类「多出来的节点」就是
+    实现差异的具体形态**，停用即恢复（此处把两处同步的 `Weight` 置 0）。
+    查法三步：①这些控件挂在谁下面；②每帧谁在改它们；③执行链里谁先谁后。
+    验证手法：把上游那根骨平移 26 cm 再连解三次——同步开着整条带子跟着平移，停掉后只有直挂的那一节动。
+53. **节点在图里、参数也对 ≠ 会执行**：链头没有执行上游时整条链是死的，而且任何保存/读回都看不出来。
+    米提亚的 14 条扭转复制旋转从建起来那天起就没跑过（现象是「袖子完全没反应」），因为
+    `RigVMFunction_Sequence` 只用了 A/B/C/D/F/H 六个引脚，链头的 `ExecutePin` 没人接。
+    一行排查：把所有节点的 `<node>.ExecutePin` 收成集合，减掉所有 link 的 target，剩下的节点若正好是
+    某条链的链头，那条链不会执行；Sequence 的引脚按字母顺序执行，空着的引脚什么都不跑。
+    补链时注意位置：米提亚把它接到 G（两根手臂 IK 之后、曲线输出之前），袖子拿到的是解算完的姿态。
