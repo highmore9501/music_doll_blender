@@ -195,7 +195,7 @@ value = "(" + ",".join('(Type=Control,Name="%s")' % name for name in beat_channe
 |---|---|---|
 | `<角色>_blender.drumkit` | 鼓件定义（name/components/limbs/special_actions） | 鼓件配置**可共享**：米娅和辛焱用同一套鼓组，文件里 `name` 写着「辛焱」是正常的，不要改 |
 | `<角色>_unreal.drummer` | 各鼓件/状态下的记录器位姿（UE 坐标） | 由 Blender 侧 `export_drummer(..., for_unreal=True)` 生成；插件导入时**不做坐标换算**，给错版本位姿会整个歪掉 |
-| `<角色>_<曲子>.beatbloom` | 动画数据的索引 | 只有两个字段：`animation_path`、`shape_key_animation_path`，都是**绝对路径** |
+| `<角色>_<曲子>.beatbloom` | 动画数据的索引 | 三个字段：`animation_path`、`shape_key_animation_path`、`activity_curve_path`，值都是**文件名**（不是绝对路径）；读取端在报告同目录与附近子目录里按文件名找，换机器不用改字段 |
 | `*.animation` | 真正的关键帧数据（人物 + 形态键） | 换机器时这两个文件要一起拷，否则生成动画时读不到数据、序列里一个键都不会有 |
 
 **生成 Unreal 版的演奏者数据（Blender 侧）**：

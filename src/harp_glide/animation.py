@@ -13,6 +13,7 @@ import bpy  # type: ignore
 from ..common import performer_utils
 from ..common import animation_utils
 from ..common import activity_visibility
+from ..common import data_path
 
 
 # Rust 端控制器键 → Blender 短名前缀（加 _L / _R 后缀）
@@ -373,16 +374,13 @@ def generate_all_animations(
     with open(report_path, "r", encoding="utf-8") as f:
         report = json.load(f)
 
-    report_dir = os.path.dirname(report_path)
-
-    def _abs(p: str) -> str:
-        return p if os.path.isabs(p) else os.path.normpath(
-            os.path.join(report_dir, p))
-
-    harp_path = _abs(report.get("harp_animation", ""))
-    perf_path = _abs(report.get("performance_animation", ""))
-    pedal_path = _abs(report.get("pedal_shape_animation", ""))
-    str_path = _abs(report.get("string_animation", ""))
+    harp_path = data_path.resolve_from_data(report, report_path, "harp_animation")
+    perf_path = data_path.resolve_from_data(
+        report, report_path, "performance_animation")
+    pedal_path = data_path.resolve_from_data(
+        report, report_path, "pedal_shape_animation")
+    str_path = data_path.resolve_from_data(
+        report, report_path, "string_animation")
 
     if harp_path and os.path.exists(harp_path):
         generate_harp_animation(harp_path, suffix)

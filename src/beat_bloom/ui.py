@@ -21,6 +21,7 @@ from ..common import ui_utils
 from ..common import performer_utils
 from ..common import instrument_base
 from ..common import activity_visibility
+from ..common import data_path
 from ..common import i18n
 from ..common.tools import COMMON_TOOLS
 from .config import BeatBloomConfig, DRUMKIT_KEY
@@ -481,16 +482,10 @@ class BB_OT_execute_beatbloom(Operator):
             with open(filepath, 'r', encoding='utf-8') as f:
                 config = json.load(f)
 
-            from pathlib import Path
-            project_root = Path(filepath).parent.parent.parent.absolute()
-
-            anim_path = config.get("animation_path", "")
-            sk_path = config.get("shape_key_animation_path", "")
-
-            if not os.path.isabs(anim_path):
-                anim_path = os.path.join(project_root, anim_path)
-            if not os.path.isabs(sk_path):
-                sk_path = os.path.join(project_root, sk_path)
+            anim_path = data_path.resolve_from_data(
+                config, filepath, "animation_path")
+            sk_path = data_path.resolve_from_data(
+                config, filepath, "shape_key_animation_path")
 
             if not os.path.exists(anim_path):
                 self.report({'ERROR'}, T("找不到动画文件：%s") % anim_path)

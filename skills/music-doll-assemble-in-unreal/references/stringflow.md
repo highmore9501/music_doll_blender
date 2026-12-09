@@ -151,12 +151,13 @@ Bow_Controller → bow             ← 这条是提琴独有的
 
 ## 5. 数据与生成
 
-`.string_flow` 里是 4 个**绝对路径**（左手 / 右手 / 弦振动 / activity curve）。换机器时：
+`.string_flow` 里是 4 个**文件名**（左手 / 右手 / 弦振动 / activity curve），不是绝对路径。
+读取端按「同目录 → 所在目录的子目录 → 上一级目录的子目录」依次找，取第一个命中的，所以：
 
-1. 把 `.violinist` 和这 4 个文件按原目录层级拷到渲染机；
-2. 把 `.string_flow` 里的 `H:\string_flow_rust\output` 替换成目标数据目录；
-3. 保留 `left_hand_animation/`、`right_hand_animation/`、`string_animation/`、
-   `activity_curves/` 这几个子目录，别拍平——插件按文件里的路径直接读。
+1. 把 `.violinist` 和这 4 个文件拷到渲染机，保持四种产物各在自己的子目录里（推荐），
+   或者全部平铺到 `.string_flow` 旁边，两种都能读；
+2. **不用改 `.string_flow` 里的任何字段**；
+3. 同时存在多份同名文件时，先找到的那份生效——同一台机上不要留两份同名的旧产物。
 
 **必须用 `_unreal` 那份动画数据。** 同名的 `米娅_blender_渔舟唱晚_other_0` 是给 Blender 骨架算的，
 值域和 UE 这份完全不同（实测首帧 `H_L`：Blender 版 `(0.19, 0.02, 0.33)`，UE 版

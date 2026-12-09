@@ -136,8 +136,10 @@ unreal.BlueprintEditorLibrary.compile_blueprint(target)
 
 ## 8. 生成动画
 
-`.keyripple` 里存着三条绝对路径（animation / piano_key_animation / activity_curve）。
-换机器时要么复刻同样的目录结构，要么只改 `.keyripple` 里那三个路径字段，**不要改 `.animation` 的内容**。
+`.keyripple` 里存着三条**文件名**（animation / piano_key_animation / activity_curve），不是绝对路径。
+读取端会先在 `.keyripple` 同目录找，再去它所在目录与上一级目录的子目录里按文件名找，
+所以整套 `output/` 拷走、或者把报告和几个数据文件平铺到同一个文件夹里都能直接用，
+**不用改字段，也不要改 `.animation` 的内容**。
 
 ```python
 performer.set_editor_property("AnimationFilePath", keyripple_path)
@@ -193,6 +195,7 @@ sequence.set_playback_end(int(duration_seconds * rate))
 2. **逐个保存材质会生成缩略图**：带渲染的编辑器里连续保存几十个材质，缩略图渲染会把显存吃满，
    12 GB 卡上实测 D3D `E_OUTOFMEMORY` 卡死。无头模式没有这个问题；有渲染时最后统一保存或分小批。
 3. **静态网格子物体 attach 前要 `set_mobility(MOVABLE)`**，否则静默失败。
-4. **`.keyripple` 三条路径是绝对路径**，换环境必须镜像目录或改字段；`.animation` 不要动。
+4. **`.keyripple` 三条字段是文件名**（不是绝对路径）：读取端按"同目录 → 子目录 → 上一级子目录"找，
+   产物换个目录也能用；`.animation` 不要动。
 5. **水晶钢琴顶点多**（四十多万），装配阶段先不放，等控制体系和动画都跑通再加。
 6. **琴键 rig 的图表很小，但必须搬**：只建控件不搬 `FloatChannelsToCurves` 图表，形态键不会动。

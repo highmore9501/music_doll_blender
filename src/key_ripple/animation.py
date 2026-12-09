@@ -22,6 +22,7 @@ import bpy  # type: ignore
 from ..common import animation_utils
 from ..common import performer_utils
 from ..common import activity_visibility
+from ..common import data_path
 
 get_or_create_fcurve = animation_utils.get_or_create_fcurve
 get_or_create_action = animation_utils.get_or_create_action
@@ -537,19 +538,13 @@ def make_animation_from_keyripple(keyripple_file_path: str,
         print(f"无法读取.keyripple文件: {e}")
         return False
 
-    animation_file_path = keyripple_data.get("animation_path")
-    piano_key_animation_path = keyripple_data.get("key_animation_path")
+    animation_file_path = data_path.resolve_from_data(
+        keyripple_data, keyripple_file_path, "animation_path")
+    piano_key_animation_path = data_path.resolve_from_data(
+        keyripple_data, keyripple_file_path, "key_animation_path")
 
     if not animation_file_path or not piano_key_animation_path:
-        print("错误: .keyripple文件中缺少必要的路径信息")
-        return False
-
-    if not os.path.exists(animation_file_path):
-        print(f"错误: 动画文件不存在: {animation_file_path}")
-        return False
-
-    if not os.path.exists(piano_key_animation_path):
-        print(f"错误: 钢琴键动画文件不存在: {piano_key_animation_path}")
+        print("错误: .keyripple文件中缺少必要的路径信息，或引用的文件找不到")
         return False
 
     # 清除现有动画：

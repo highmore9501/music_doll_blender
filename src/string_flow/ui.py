@@ -23,6 +23,7 @@ from bpy.props import (  # type: ignore
 from ..common import ui_utils
 from ..common import performer_utils
 from ..common import activity_visibility
+from ..common import data_path
 from ..common.tools import COMMON_TOOLS
 from ..common import i18n
 T = i18n.T
@@ -92,9 +93,10 @@ def _right_position_from_props(props) -> RightHandPositionType:
 
 
 def _resolve_anim_path(scene, kind: str) -> str:
-    """从 .string_flow 配置解析指定类型的动画文件路径（绝对路径，原版直接使用）。
+    """从 .string_flow 配置解析指定类型的动画文件路径（找不到返回空串）。
 
     kind: left_hand_animation_file / right_hand_animation_file / string_animation_file
+    配置里写的是文件名，具体定位见 common.data_path。
     """
     file_path = scene.stringflow_props.string_flow_file_path
     if not file_path:
@@ -105,7 +107,7 @@ def _resolve_anim_path(scene, kind: str) -> str:
     except Exception as e:
         print(f"解析 .string_flow 配置失败：{e}")
         return ""
-    return config_data.get(kind, "")
+    return data_path.resolve_from_data(config_data, file_path, kind)
 
 
 # ── 属性组 ────────────────────────────────────────────────────

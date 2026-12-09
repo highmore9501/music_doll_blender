@@ -24,7 +24,7 @@ import os
 
 import bpy  # type: ignore
 
-from . import animation_utils, performer_utils
+from . import animation_utils, data_path, performer_utils
 
 ACTIVITY_CURVE_PROP = "activity_curve"
 VISIBILITY_CURVE_PROP = "visibility_curve"
@@ -89,26 +89,25 @@ def activity_curve_path_from_manifest(manifest_path: str) -> str:
     if not isinstance(manifest_data, dict):
         return ""
 
-    manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
     for manifest_key in _ACTIVITY_MANIFEST_KEYS:
         raw_path = manifest_data.get(manifest_key)
         if isinstance(raw_path, str) and raw_path:
-            return _resolve_path(raw_path, manifest_dir)
+            resolved_path = data_path.resolve_data_file(manifest_path, raw_path)
+            if resolved_path:
+                return resolved_path
+            return ""
 
     # BellowsPulse 等清单把它们放在 animation_paths 数组里。
     animation_paths = manifest_data.get("animation_paths")
     if isinstance(animation_paths, list):
         for raw_path in animation_paths:
             if isinstance(raw_path, str) and raw_path.endswith(".activity_curve"):
-                return _resolve_path(raw_path, manifest_dir)
+                resolved_path = data_path.resolve_data_file(
+                    manifest_path, raw_path)
+                if resolved_path:
+                    return resolved_path
 
     return ""
-
-
-def _resolve_path(raw_path: str, base_dir: str) -> str:
-    if os.path.isabs(raw_path):
-        return raw_path
-    return os.path.abspath(os.path.join(base_dir, raw_path))
 
 
 def _scene_fps() -> float:

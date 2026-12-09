@@ -12,6 +12,7 @@ from ..common import animation_utils
 from ..common import performer_utils
 from ..common import object_utils
 from ..common import activity_visibility
+from ..common import data_path
 
 
 # ── 数据类型 ──────────────────────────────────────────────────
@@ -53,11 +54,17 @@ def load_wind_rise_file(file_path: str) -> WindRiseAnimationData:
 
     result = WindRiseAnimationData()
 
-    left_path = manifest.get("left_hand_animation_file", "")
-    right_path = manifest.get("right_hand_animation_file", "")
-    char_sk_path = manifest.get("character_sk_animation_file", "")
-    inst_sk_path = manifest.get("instrument_sk_animation_file", "")
-    activity_path = manifest.get("activity_curve_file", "")
+    left_path = data_path.resolve_from_data(
+        manifest, file_path, "left_hand_animation_file")
+    right_path = data_path.resolve_from_data(
+        manifest, file_path, "right_hand_animation_file")
+    char_sk_path = data_path.resolve_from_data(
+        manifest, file_path, "character_sk_animation_file")
+    inst_sk_path = data_path.resolve_from_data(
+        manifest, file_path, "instrument_sk_animation_file")
+    activity_path = data_path.resolve_from_data(
+        manifest, file_path, "activity_curve_file") or \
+        data_path.resolve_from_data(manifest, file_path, "activity_curve_path")
 
     if os.path.exists(left_path):
         result.left_hand = _load_hand_animation(left_path)

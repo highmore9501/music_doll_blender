@@ -39,6 +39,7 @@ from bpy.props import (  # type: ignore
 from ..common import ui_utils
 from ..common import performer_utils
 from ..common import activity_visibility
+from ..common import data_path
 from ..common.tools import COMMON_TOOLS
 from ..common import i18n
 T = i18n.T
@@ -103,7 +104,7 @@ def _resolve_anim_path(scene, kind: str) -> str:
     """从 zheng_animation_file 解析出指定类型的动画文件路径。
 
     - .zhengdrift 配置：取 kind（performance_animation / target_animation /
-      string_animation），相对路径按配置文件目录解析；
+      string_animation），配置里写的是文件名，定位见 common.data_path；
     - 其它文件：原样返回（作为 performance 用）。
     """
     file_path = scene.zhengdrift_props.zheng_animation_file
@@ -116,12 +117,7 @@ def _resolve_anim_path(scene, kind: str) -> str:
         except Exception as e:
             print(f"解析 .zhengdrift 配置失败：{e}")
             return ""
-        rel = config_data.get(kind)
-        if not rel:
-            return ""
-        if not os.path.isabs(rel):
-            rel = os.path.join(os.path.dirname(file_path), rel)
-        return rel
+        return data_path.resolve_from_data(config_data, file_path, kind)
     return file_path
 
 
@@ -481,16 +477,12 @@ class ZHENG_OT_generate_all_animation(Operator):
             if config_file_path.endswith('.zhengdrift'):
                 with open(config_file_path, 'r', encoding='utf-8') as f:
                     config_data = json.load(f)
-                performance_path = config_data.get('performance_animation')
-                target_path = config_data.get('target_animation')
-                string_path = config_data.get('string_animation')
-                base_dir = os.path.dirname(config_file_path)
-                if performance_path and not os.path.isabs(performance_path):
-                    performance_path = os.path.join(base_dir, performance_path)
-                if target_path and not os.path.isabs(target_path):
-                    target_path = os.path.join(base_dir, target_path)
-                if string_path and not os.path.isabs(string_path):
-                    string_path = os.path.join(base_dir, string_path)
+                performance_path = data_path.resolve_from_data(
+                    config_data, config_file_path, 'performance_animation')
+                target_path = data_path.resolve_from_data(
+                    config_data, config_file_path, 'target_animation')
+                string_path = data_path.resolve_from_data(
+                    config_data, config_file_path, 'string_animation')
             else:
                 performance_path = config_file_path
 

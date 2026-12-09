@@ -42,6 +42,7 @@ import os
 from ..common import animation_utils
 from ..common import i18n
 from ..common import activity_visibility
+from ..common import data_path
 
 T = i18n.T
 
@@ -68,34 +69,16 @@ REQUIRED_CONTROLLER_SHORTS = ("H_L", "H_R", "pivot_left", "pivot_right")
 
 # ── 产物清单与路径 ────────────────────────────────────────────
 
-def _artifact_roots(manifest_path: str) -> list:
-    """按清单的位置反推"Rust 工作目录"，按可能性从高到低排列。
-
-    清单在 `<工作目录>/output/final_result/` 下，往上一级是 `output/`，
-    再往上一级才是工作目录；清单里的 `output/animation/…` 拼在它后面正好对上。
-    另外两个候选是清单所在目录与当前目录，兜住"清单被单独挪出来"的情况。
-    """
-    manifest_directory = os.path.dirname(os.path.abspath(manifest_path))
-    working_directory_guess = os.path.dirname(os.path.dirname(manifest_directory))
-    roots = [working_directory_guess, manifest_directory, os.getcwd()]
-    return [root for root in roots if root]
-
-
 def resolve_artifact_path(manifest_path: str, stored_path: str):
-    """清单里的路径 → 本机真实路径；都找不到时返回 None。
+    """清单里的路径 → 本机真实路径；找不到时返回 None。
 
-    绝对路径能直接打开就用它，否则依次拿几个候选工作目录去拼，取第一个真实存在的。
+    清单里写的是文件名，本机可能把它放在清单旁边、`output/` 里任意一层，
+    或者工程目录旁；定位规则见 common.data_path。
     """
     if not stored_path:
         return None
-    if os.path.isabs(stored_path) and os.path.exists(stored_path):
-        return stored_path
-
-    for root in _artifact_roots(manifest_path):
-        candidate_path = os.path.normpath(os.path.join(root, stored_path))
-        if os.path.exists(candidate_path):
-            return candidate_path
-    return None
+    resolved_path = data_path.resolve_data_file(manifest_path, stored_path)
+    return resolved_path or None
 
 
 def _artifact_kind(stored_path: str):
@@ -142,8 +125,8 @@ def read_manifest(manifest_path: str) -> dict:
         real_path = resolve_artifact_path(manifest_path, stored_path)
         if real_path is None:
             raise ValueError(
-                T("清单里的产物找不到：%s（路径是按清单位置反推的，"
-                  "请确认产物没有被挪走）") % stored_path)
+                T("清单里的产物找不到：%s（清单里只记文件名，已在清单旁边与附近"
+                  "子目录里找过；请确认产物没有被挪走）") % stored_path)
         resolved_paths[kind] = real_path
 
     kind_labels = (

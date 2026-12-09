@@ -35,6 +35,7 @@ from bpy.props import (  # type: ignore
 from ..common import i18n
 from ..common import ui_utils
 from ..common import performer_utils
+from ..common import data_path
 from ..common.tools import COMMON_TOOLS
 T = i18n.T
 bl_label_set = i18n.bl_label_set
@@ -398,13 +399,10 @@ class HG_OT_generate_performer_anim(Operator):
             import json
             with open(report, "r", encoding="utf-8") as f:
                 rp = json.load(f)
-            base = os.path.dirname(report)
-
-            def _abs(p):
-                return p if os.path.isabs(p) else os.path.normpath(os.path.join(base, p))
             suffix = _suffix(context)
-            hp = _abs(rp.get("harp_animation", ""))
-            pp = _abs(rp.get("performance_animation", ""))
+            hp = data_path.resolve_from_data(rp, report, "harp_animation")
+            pp = data_path.resolve_from_data(
+                rp, report, "performance_animation")
             if hp and os.path.exists(hp):
                 generate_harp_animation(hp, suffix)
             if pp and os.path.exists(pp):
@@ -432,12 +430,9 @@ class HG_OT_generate_instrument_anim(Operator):
             import json
             with open(report, "r", encoding="utf-8") as f:
                 rp = json.load(f)
-            base = os.path.dirname(report)
-
-            def _abs(p):
-                return p if os.path.isabs(p) else os.path.normpath(os.path.join(base, p))
-            pp = _abs(rp.get("pedal_shape_animation", ""))
-            sp = _abs(rp.get("string_animation", ""))
+            pp = data_path.resolve_from_data(
+                rp, report, "pedal_shape_animation")
+            sp = data_path.resolve_from_data(rp, report, "string_animation")
             if (pp and os.path.exists(pp)) or (sp and os.path.exists(sp)):
                 generate_shape_key_animations(
                     pp if pp and os.path.exists(pp) else "",

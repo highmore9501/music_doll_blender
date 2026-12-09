@@ -32,6 +32,7 @@ from bpy_extras.io_utils import ImportHelper, ExportHelper  # type: ignore
 from ..common import ui_utils
 from ..common import performer_utils
 from ..common import activity_visibility
+from ..common import data_path
 from ..common import i18n
 from ..common.tools import COMMON_TOOLS
 
@@ -393,9 +394,10 @@ class FRET_DANCE_OT_select_animation_file(Operator, ImportHelper):
 
             missing_files = []
             for key in required_keys:
-                file_path = data[key]
-                if not os.path.exists(file_path):
-                    missing_files.append(file_path)
+                file_path = data_path.resolve_from_data(
+                    data, self.filepath, key)
+                if not file_path:
+                    missing_files.append(data[key])
 
             if missing_files:
                 self.report(
@@ -403,7 +405,8 @@ class FRET_DANCE_OT_select_animation_file(Operator, ImportHelper):
 
             # 摇把 shape key 是可选产物（没有摇把动作时是空数组，老配置里可能没有这个键）
             vibrato_shape_key_file = data.get("vibrato_shape_key_file")
-            if vibrato_shape_key_file and not os.path.exists(vibrato_shape_key_file):
+            if vibrato_shape_key_file and not data_path.resolve_from_data(
+                    data, self.filepath, "vibrato_shape_key_file"):
                 self.report(
                     {'WARNING'}, T("Following files not found: %s") % vibrato_shape_key_file)
 
@@ -442,8 +445,10 @@ class FRET_DANCE_OT_generate_left_hand_animation(Operator):
             clear_all_keyframe_preserve_drivers(
                 ["Left_Hand_Controllers"], suffix=suffix)
 
-            if 'left_hand_animation_file' in config and os.path.exists(config['left_hand_animation_file']):
-                animate_hand(config['left_hand_animation_file'], suffix=suffix)
+            left_hand_path = data_path.resolve_from_data(
+                config, config_path, 'left_hand_animation_file')
+            if left_hand_path:
+                animate_hand(left_hand_path, suffix=suffix)
                 self.report(
                     {'INFO'}, T("Left hand animation generation completed"))
             else:
@@ -481,9 +486,11 @@ class FRET_DANCE_OT_generate_right_hand_animation(Operator):
             clear_all_keyframe_preserve_drivers(
                 ["Right_Hand_Controllers"], suffix=suffix)
 
-            if 'right_hand_animation_file' in config and os.path.exists(config['right_hand_animation_file']):
+            right_hand_path = data_path.resolve_from_data(
+                config, config_path, 'right_hand_animation_file')
+            if right_hand_path:
                 animate_hand(
-                    config['right_hand_animation_file'], suffix=suffix)
+                    right_hand_path, suffix=suffix)
                 self.report(
                     {'INFO'}, T("Right hand animation generation completed"))
             else:
@@ -521,11 +528,14 @@ class FRET_DANCE_OT_generate_string_animation(Operator):
             clear_string_animation(
                 instrument=_get_active_instrument(context))
 
-            if 'guitar_string_recorder_file' in config and os.path.exists(config['guitar_string_recorder_file']):
+            string_recorder_path = data_path.resolve_from_data(
+                config, config_path, 'guitar_string_recorder_file')
+            vibrato_shape_key_path = data_path.resolve_from_data(
+                config, config_path, 'vibrato_shape_key_file')
+            if string_recorder_path:
                 summary = animate_string(
-                    config['guitar_string_recorder_file'],
-                    vibrato_shape_key_file=config.get(
-                        'vibrato_shape_key_file', ''),
+                    string_recorder_path,
+                    vibrato_shape_key_file=vibrato_shape_key_path,
                     suffix=suffix,
                     instrument=_get_active_instrument(context))
                 if summary["shape_keys"] == 0:
@@ -566,10 +576,12 @@ class FRET_DANCE_OT_generate_controller_root_animation(Operator):
             with open(config_path, 'r') as f:
                 config = json.load(f)
 
-            if 'controller_root_animation_file' in config and os.path.exists(config['controller_root_animation_file']):
+            controller_root_path = data_path.resolve_from_data(
+                config, config_path, 'controller_root_animation_file')
+            if controller_root_path:
                 clear_controller_root_animation(suffix=suffix)
                 animate_controller_root(
-                    config['controller_root_animation_file'], suffix=suffix)
+                    controller_root_path, suffix=suffix)
                 self.report(
                     {'INFO'}, T("Controller root animation generation completed"))
             else:
@@ -610,26 +622,33 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
 
             success_count = 0
 
-            if 'left_hand_animation_file' in config and os.path.exists(config['left_hand_animation_file']):
-                animate_hand(config['left_hand_animation_file'], suffix=suffix)
+            left_hand_path = data_path.resolve_from_data(
+                config, config_path, 'left_hand_animation_file')
+            if left_hand_path:
+                animate_hand(left_hand_path, suffix=suffix)
                 success_count += 1
             else:
                 self.report(
                     {'WARNING'}, T("Left hand animation file not found or specified"))
 
-            if 'right_hand_animation_file' in config and os.path.exists(config['right_hand_animation_file']):
+            right_hand_path = data_path.resolve_from_data(
+                config, config_path, 'right_hand_animation_file')
+            if right_hand_path:
                 animate_hand(
-                    config['right_hand_animation_file'], suffix=suffix)
+                    right_hand_path, suffix=suffix)
                 success_count += 1
             else:
                 self.report(
                     {'WARNING'}, T("Right hand animation file not found or specified"))
 
-            if 'guitar_string_recorder_file' in config and os.path.exists(config['guitar_string_recorder_file']):
+            string_recorder_path = data_path.resolve_from_data(
+                config, config_path, 'guitar_string_recorder_file')
+            vibrato_shape_key_path = data_path.resolve_from_data(
+                config, config_path, 'vibrato_shape_key_file')
+            if string_recorder_path:
                 summary = animate_string(
-                    config['guitar_string_recorder_file'],
-                    vibrato_shape_key_file=config.get(
-                        'vibrato_shape_key_file', ''),
+                    string_recorder_path,
+                    vibrato_shape_key_file=vibrato_shape_key_path,
                     suffix=suffix,
                     instrument=_get_active_instrument(context))
                 success_count += 1
@@ -640,9 +659,11 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
                 self.report(
                     {'WARNING'}, T("String animation file not found or specified"))
 
-            if 'controller_root_animation_file' in config and os.path.exists(config['controller_root_animation_file']):
+            controller_root_path = data_path.resolve_from_data(
+                config, config_path, 'controller_root_animation_file')
+            if controller_root_path:
                 animate_controller_root(
-                    config['controller_root_animation_file'], suffix=suffix)
+                    controller_root_path, suffix=suffix)
                 success_count += 1
             else:
                 self.report(
