@@ -679,7 +679,7 @@ def build_set(config, character, mesh, source_config):
     info["op_names"] = [str(rtg_controller.get_op_name(index))
                         for index in range(rtg_controller.get_num_retarget_ops())]
     try:
-        if str(options.get("align", "auto")) == "skip":
+        if str(fbik_options.get("align", "auto")) == "skip":
             info["aligned"] = "skipped"
         else:
             rtg_controller.auto_align_all_bones(unreal.RetargetSourceOrTarget.TARGET,
