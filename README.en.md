@@ -6,6 +6,8 @@ A Blender animation add-on that helps you attach musical-instrument performance 
 
 **Website, downloads and tutorials: <https://musicdoll.online>**
 
+**Assets:** the instrument apps, the Blender add-on, 39 rigged performers and the Unreal project are on Hugging Face: <https://huggingface.co/datasets/Hippo78/MusicDoll> (apps in `MusicDollSoftware/`, performers in `ProjectFiles/Blender/`, Unreal in `ProjectFiles/UE/`).
+
 ## How it came to be
 
 We used to maintain a separate Blender add-on for each instrument: a guitar add-on, a piano add-on, a violin add-on, and so on.

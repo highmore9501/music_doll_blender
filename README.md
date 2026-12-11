@@ -6,6 +6,8 @@
 
 **官网 · 下载 · 图文教程：<https://musicdoll.online>**
 
+**资源下载：** 乐器软件包、Blender 插件、39 个演奏者工程和 Unreal 工程都在 Hugging Face 公开仓库：<https://huggingface.co/datasets/Hippo78/MusicDoll>。软件包在 `MusicDollSoftware/`，演奏者在 `ProjectFiles/Blender/`，UE 工程在 `ProjectFiles/UE/`；国内下载走百度网盘，链接见官网下载页。
+
 ## 它是怎么来的
 
 我们之前给每种乐器都单独写了一个插件：吉他有吉他的插件，钢琴有钢琴的插件，小提琴又有小提琴的插件。

@@ -21,7 +21,7 @@ import bpy  # type: ignore
 bl_info = {
     "name": "MusicDoll Blender",
     "author": "BigHippo78",
-    "version": (0, 1, 0),
+    "version": (0, 1, 1),
     "blender": (5, 0, 0),
     "location": "View3D > Sidebar > MusicDoll",
     "description": "统一乐器插件：一个插件管理所有乐器演奏者（FretDance / KeyRipple / ...）",
