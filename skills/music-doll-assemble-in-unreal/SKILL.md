@@ -83,7 +83,7 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 | 0.1 | 把 `textures/*.png` 导入到网格同一目录（`T_` 前缀），不接材质 | `import_fbx.py` |
 | 1 | 填两个骨骼引用、加载乐器配置 | `assemble_performer.py` |
 | 2 | 从两个骨骼网格各生成一套 Control Rig（运行时资产） | `assemble_performer.py` |
-| 3 | 把两组骨骼加进序列、绑上 Control Rig 轨道 | `bind_in_sequencer.py` |
+| 3 | 把两组骨骼加进序列、绑上 Control Rig 轨道（`assembly.ensure_control_rig_track`） | `bind_in_sequencer.py` |
 | 4 | 在插件里选中 `<前缀>_<角色名>` 实例 | 按 label 找 actor |
 | 5–6 | 初始化演奏者控件、乐器控件、映射变量 | `setup_control_rig.py` |
 | 7–8 | 按 rig.json 填骨骼控件映射表 → 同步 | `fill_bone_mapping.py` |
@@ -93,8 +93,9 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 
 工程要启用 MusicDoll 插件与 `PythonScriptPlugin`（UE 5.8；5.7 及以前 Control Rig 是老蓝图，
 流程一样、类名不同）。前置是硬的：**插件靠「扫当前打开的序列里的 Control Rig 轨道」来找 rig**，
-序列没开、rig 没绑，第 5 步之后全报「找不到 rig」。顺序也不能换：配置已加载 → 序列已绑 →
-初始化控件 → 初始化乐器 → 建映射变量。
+序列没开、rig 没绑，第 5 步之后全报「找不到 rig」。绑轨道不用手工拼 Sequencer API——运行时资产没有生成类，
+`find_or_create_control_rig_track` 收不了它，第 3 步只走 `assembly.ensure_control_rig_track(actor, rig_path, 根控件名)`。
+顺序也不能换：配置已加载 → 序列已绑 → 初始化控件 → 初始化乐器 → 建映射变量。
 
 每一步都有对应脚本（`scripts/`）和工具（MCP 与 Python 两套，同一份实现），参数与判定字段见
 [references/workflow.md](references/workflow.md)。
@@ -210,7 +211,8 @@ rig.execute("Construction"); rig.execute("Forwards Solve")
   新 spawn 的 actor 相对变换等于世界坐标，会用成偏出去一公里。
 - **rig 只建运行时资产**：UE 5.8 起用 `ControlRigAssetFactory`（`ControlRigRuntimeAsset`），
   不要用 `ControlRigBlueprintFactory` 建老蓝图；同一个乐手两套 rig 会让人分不清谁在驱动。老蓝图转换见
-  [references/workflow.md](references/workflow.md) 第 1–2 节，**换序列里的 rig 要换轨道实例，只改 section 引用存盘会弹回去**。
+  [references/workflow.md](references/workflow.md) 第 1–2 节，**换已有轨道里的 rig 要换轨道实例，只改 section 引用存盘会弹回去**；
+  从没有轨道到有轨道则用 `assembly.ensure_control_rig_track` 一步建好。
 - 乐器配置属性 ≠ 已加载，要真的调 `Load…Config`，否则后面报「先加载配置」。
 - 映射表看 `rig.json`，不看别的乐手；`controller_root` 不进表。
 - 绕开工具集入口自己加蓝图变量，要自己补 `compile_blueprint`；控件增删改必须 `save_asset`
@@ -223,7 +225,7 @@ rig.execute("Construction"); rig.execute("Forwards Solve")
 ## 6. 参考
 
 - [references/workflow.md](references/workflow.md)：每一步的 API、数据文件、无头与作业投递、
-  MCP/Python 工具集（27 个工具）与判定字段。
+  MCP/Python 工具集（28 个工具）与判定字段。
 - [references/troubleshooting.md](references/troubleshooting.md)：验收清单、姿态对账实测表、53 条踩坑。
 - [references/keyripple.md](references/keyripple.md) / [references/stringflow.md](references/stringflow.md)：
   钢琴 / 提琴专属流程。

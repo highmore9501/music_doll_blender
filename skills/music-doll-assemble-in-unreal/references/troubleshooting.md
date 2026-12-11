@@ -160,8 +160,9 @@ instance.execute("Forwards Solve")    # ← 事件名带空格，不是 "Update"
     链里的骨仍然指向旧骨架。按旧名在整个文本里替换，再导入。
 24. **无头编辑器进程要脱离启动会话**：从 shell 直接 `Start-Process` 起的编辑器，可能随父进程退出被一起杀掉；
     用计划任务或 WMI `Win32_Process::Create` 起，确认 PID 后再说它活着。
-25. **`ImportPerformerData` 只接了鼓手**：对 StringFlow 调用会返回「只有鼓手接了这个入口」。
-    提琴用 Actor 自己的 `import_recorder_info(path)`（同样是 `is_unreal=true` 的那份）。
+25. **`ImportPerformerData` 各乐器都接了，只有两处不适用**：手风琴的记录点在 `.accordion` 里、没有按文件
+    导入的入口（回执会让你用 Apply to Controls）；歌手没有记录器位姿。其余乐器传路径即可，不传就用 Actor 上的
+    `IOFilePath`；回执带导入条数。提琴以前要手工调 `import_recorder_info(path)`，现在走入口也一样（内部就是它）。
 26. **形态键导入开关在 `skeletal_mesh_import_data` 上**：`FbxImportUI` 没有
     `import_morph_targets` 字段；不设它，形态键 fbx 导进来 `morph_targets = 0`，不报错。
 27. **图表重试会撞事件名**：目标 rig 已有图时再 `import_nodes_from_text` 报
@@ -173,8 +174,9 @@ instance.execute("Forwards Solve")    # ← 事件名带空格，不是 "Update"
     照鼓手的 `E → 腿 → CopyRotation` 重排会把入口留空，第一条 CopyRotation 变孤儿。
 30. **源图会比 `rig.json` 多几条 CopyRotation**：琴有 `左手捩3/2`，米娅没有。不按
     `rig.json` 删掉就是留着别人的扭转权重；删完要重排整段并确认每条都有入边。
-31. **`InspectAssembly` 对 StringFlow 的 instrument rig 是假信息**：它会报成演奏者 rig（60 控件），
-    工具集内部是按鼓手的属性反查的。真正的乐器初始化看 strings 绑定上的轨道（84 控件）。
+31. **`InspectAssembly` 的 instrument rig 按乐器取值**：钢琴取 `Piano` / 提琴取 `StringInstrument` /
+    鼓手取 `DrumKit`，根控件也按乐器给（`piano_key_root`、`violin_root`、`drumkit_control`…）；手风琴两块
+    键区会写成「left / right」两行。以前它对非鼓手乐器会把演奏者 rig 报成乐器 rig，那是按鼓手属性反查的旧行为。
 32. **生成完要把播放范围扩到段落末尾**：Control Rig 段落的 `end` 是显示帧（60 fps），
     提琴数据到 22757，而序列原来只有 9600；不扩就只播前 160 秒。没有 `has_end_frame()` 的段落跳过。
 33. **提琴动画数据有 `_blender` / `_unreal` 两份，不能混用**：`_blender` 是给 Blender 骨架算的

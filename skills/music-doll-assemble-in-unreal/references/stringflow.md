@@ -192,10 +192,9 @@ sf.import_recorder_info(VIOLINIST)                     # 234 条记录器
 unreal.StringFlowAnimationProcessor.generate_all_animation(sf)
 ```
 
-`MusicDollAssemblyTools.import_performer_data()` 只接了鼓手，对 StringFlow 会返回
-「只有鼓手接了这个入口」；**直接用 Actor 上的 `import_recorder_info()`**。
-这也是 MCP 侧的一个缺口：`import_recorder_info` 不是 `AICallable`，纯 MCP 的 agent 调不到它，
-提琴的位姿导入必须走 Python（生成动画本身有 `GenerateStringFlowAnimation`，不受影响）。
+`MusicDollAssemblyTools.import_performer_data(sf, path)` 现在也接提琴了（内部就是调
+`import_recorder_info(path)`，两者等价）；好处是 MCP 侧有入口、回执里带条数。不传路径就用
+Actor 上已配的 `IOFilePath`。读的还是 `is_unreal=true` 那份。
 
 实测（60 fps，渔舟唱晚）：
 
@@ -209,8 +208,8 @@ unreal.StringFlowAnimationProcessor.generate_all_animation(sf)
 后面的提琴动作看不到。段落 end 是**显示帧**（60 fps），不是 tick；没有 `has_end_frame()`
 的段落要跳过。
 
-`InspectAssembly` 对 StringFlow 会把 instrument rig 报成演奏者 rig（60 控件），这是工具集
-按鼓手属性取的反查结果；实际乐器初始化走的是 strings 绑定上的轨道，别拿这个字段判错。
+`InspectAssembly` 现在按乐器取网格与根控件：StringFlow 的 instrument rig 取的是 `StringInstrument`
+那个网格（根控件 `violin_root`），不会再像以前那样拿鼓手的属性反查成演奏者 rig。
 
 ## 6. 同序列里的鼓手
 

@@ -71,18 +71,28 @@
   运行时资产的实例是普通 `ControlRig`（没有生成类），实例名看起来只是 `ControlRig_0`，这是正常的。
   换完存盘，**换一次编辑器再读**才算验证过：同一个会话里读到的还是内存里的对象。
 
+  只是「给网格从没有轨道到有轨道」不用这套手法：`assembly.ensure_control_rig_track(actor, rig_path, root_name)`
+  直接指定资产，内部会走完建绑定 → 建轨道 → 按资产建实例 → 登记给 Sequencer。
+
 ## 3. Sequencer：一切初始化都从这里反查 rig
 
 **插件的 rig 定位方式是「扫当前打开的序列里的 Control Rig 轨道，看绑的是哪个 Actor」**——
 没有打开的序列、没有绑轨道，第 5 步之后全部报「找不到 rig」。所以这一步是硬前置。
 
 ```python
-binding = unreal.MovieSceneSequenceExtensions.add_possessable(sequence, actor)
-track = unreal.ControlRigSequencerLibrary.find_or_create_control_rig_track(
-    world, sequence, rig.get_control_rig_class(), binding)     # 注意参数顺序
+assembly = unreal.MusicDollAssemblyTools
+assembly.ensure_control_rig_track(body_actor, body_rig_path, "controller_root")
+assembly.ensure_control_rig_track(kit_actor, kit_rig_path, "drumkit_control")
 ```
 
-- 一个绑定对应一个演员；鼓手要加两条：人物骨骼（rig 根控件 `controller_root`）、鼓组（rig 根控件 `drumkit_control`）。
+- 这条入口在 C++ 里把引擎「Add Control Rig」那套事做完了：建绑定 → 建轨道 → 用指定资产建 rig 实例 →
+  登记给 Sequencer。**不要再走 `find_or_create_control_rig_track`**：它只收 `UClass`，UE 5.8 的运行时资产
+  没有生成类，旧写法只能先按 `ControlRig` 基类建轨道、再手工换实例，绕一圈还容易漏步。
+- 第三个参数是这套 rig 的根控件名，给对了回执才会说「根控件在」：鼓组 `drumkit_control`、钢琴键
+  `piano_key_root`、提琴 `violin_root`、吉他 `guitar_root`、古筝 `zheng_root`、竖琴 `harp_root`、
+  吹管 `wind_root`、手风琴 `right_key_root` / `left_key_root`、演奏者一律 `controller_root`
+  （吹管演奏者是 `Breath_Control`）。
+- 一个绑定对应一个演员；鼓手要加两条：人物骨骼（`controller_root`）、鼓组（`drumkit_control`）。
 - 打开哪个序列：鼓手用 `/Game/我开始摇滚了`，钢琴 `/Game/双钢琴`，其余同理——用同乐器已经在演戏的那个序列，
   这样第 9 步能直接抄图，不用的绑定留着不影响。
 - 保存后重开一次核对：绑定的名字应与骨骼 Actor 的 label 一致（`米娅_Body` / `米娅_DrumKit`）。
@@ -93,8 +103,9 @@ track = unreal.ControlRigSequencerLibrary.find_or_create_control_rig_track(
 
 - 演奏者控件：`assembly.setup_performer_control_rig(actor)`（内部走 `SetupAllObjects`），
   建 `base_root`→`controller_root` 一套控件，并在 rig 上加 `BoneControlPairMapping` 变量。
-- 乐器控件：`assembly.initialize_instrument_control_rig(actor)`（鼓手走 `InitializeDrumKit`），
-  给鼓组 rig 建每个鼓件的 `*_beat` 控件和同名 float 通道（形态键驱动就靠这些通道）。
+- 乐器控件：`assembly.initialize_instrument_control_rig(actor)` 按乐器分派——鼓手走 `InitializeDrumKit`
+  （给鼓组 rig 建每个鼓件的 `*_beat` 控件和同名 float 通道，形态键驱动靠这些通道）、钢琴走 `init_piano`
+  （见 [keyripple.md](keyripple.md)）、手风琴一次把左右两块键区的通道都建掉。回执里会带控件数与根控件是否在位。
 - 映射变量：`assembly.init_bone_control_mapping(actor)`。**变量布局变化会顺带同步编译一次蓝图**
   （`FControlRigAssetHandle::CommitVariableChange` 里对老蓝图调了 `FKismetEditorUtilities::CompileBlueprint`），
   所以建完就能直接写值。手工在编辑器里做时对应「Initialize → 打开 Control Rig 编辑器 Compile → 保存」。
@@ -294,7 +305,11 @@ unreal.BeatBloomAnimationProcessor.generate_all_animation(actor)
 | 工具集 | 工具数 | 管什么 |
 |---|---|---|
 | `MusicDollToolset.MusicDollTools` | 14 | 查演奏者、换数据文件、生成动画 |
-| `MusicDollToolset.MusicDollAssemblyTools` | 13 | 装配：引用、配置、两套 rig、映射表、导入导出、体检 |
+| `MusicDollToolset.MusicDollAssemblyTools` | 14 | 装配：绑 rig 轨道、引用、配置、两套 rig、映射表、导入导出、体检 |
+
+装配这套是**九种乐器共用一组入口**：乐器网格是哪个属性、两套 rig 的根控件叫什么、初始化调插件里哪个函数，
+都收在实现的一张表里，调用方不用按乐器换函数名。逐个说明见插件里的
+`Documentation/AI控制Unreal_MusicDoll装配工具集.md`。
 
 ### 怎么发现（MCP 侧）
 
@@ -334,14 +349,15 @@ state = assembly.inspect_assembly(performer)
 |---|---|---|
 | 开干前 | `MusicDollTools.ListPerformers`、`GetPerformerInfo` | 列出所有演奏者、数据文件、能不能生成；`RefPath` 就是后面 Performer 参数，`GetPerformerInfo` 用来写后核对 |
 | 第 3 步 | `MusicDollTools.GetSequencerState` | 确认目标序列开着；没开后面全失败 |
-| 第 1–2 步 | `AssemblyTools.SetPerformerReferences`、`LoadPerformerConfig` | 两个骨骼引用、乐器配置（配置入口目前只接鼓手） |
-| 第 5–6 步 | `AssemblyTools.SetupPerformerControlRig`、`InitializeInstrumentControlRig`、`InitBoneControlMapping` | 与脚本里的 snake_case 同名 |
+| 第 3 步 | `AssemblyTools.EnsureControlRigTrack` | 给骨骼网格绑一条「用指定 rig 资产」的轨道；人物与乐器各一次，已有同资产轨道会复用 |
+| 第 1–2 步 | `AssemblyTools.SetPerformerReferences`、`LoadPerformerConfig` | 两个骨骼引用、乐器配置（只有鼓手有独立配置文件，其它乐器会指到导入入口） |
+| 第 5–6 步 | `AssemblyTools.SetupPerformerControlRig`、`InitializeInstrumentControlRig`、`InitBoneControlMapping` | 与脚本里的 snake_case 同名；两者会核对控件数与根控件 |
 | 第 7–8 步 | `AssemblyTools.GetBoneControlMapping`、`SetBoneControlMapping`、`SyncBoneControlMapping` | 整表读写；同步 15/15 才算成 |
 | 每步之后 | `AssemblyTools.InspectAssembly` | 引用、配置数、两套 rig、映射条数一次看全 |
-| 第 11 步（导入位姿） | `AssemblyTools.ImportPerformerData` | 只接鼓手；提琴用 Actor 自己的 `import_recorder_info()`，**那个不是 AICallable，MCP 侧没有入口** |
+| 第 11 步（导入位姿） | `AssemblyTools.ImportPerformerData` | 传文件路径，不传就用 Actor 的 `IOFilePath`；手风琴、歌手不适用（回执会说明） |
 | 第 12 步（换数据文件） | `MusicDollTools.SetAnimationFile` | 写入后读回、查文件在不在、字段认不认、子文件缺哪些 |
 | 第 12 步（生成） | `MusicDollTools.GenerateAllAnimation` | 按乐器自动分派；不确定演奏者是什么乐器就用它 |
-| 导出位姿 | `AssemblyTools.ExportPerformerData` | 写文件，`bToBlender` 选坐标系 |
+| 导出位姿 | `AssemblyTools.ExportPerformerData` | 写文件，`bToBlender` 选坐标系；手风琴、歌手不适用 |
 | 出问题 | `AssemblyTools.ScanRigElementScales`、`RepairRigControlScales` | 控件局部缩放含 0 会把子控件压成线、映射落不到骨骼；先扫再修 |
 
 按乐器的生成入口：`GenerateKeyRippleAnimation` / `GenerateStringFlowAnimation` /
@@ -356,9 +372,10 @@ state = assembly.inspect_assembly(performer)
 - `FMusicDollAssemblyResult`：`success` / `affectedCount` / `failedCount` / `messages`。
 - `FMusicDollPerformerInfo`：`instrumentKind`、`animationFile`、`animationFileExists`、`refPath`。
 
-> 逐个工具的说明见插件里的 `Documentation/AI控制Unreal_MusicDoll工具集.md`；名字与参数以
-> `MusicDollTools.h` / `MusicDollAssemblyTools.h` 为准——那份文档和 `Saved/MusicDollToolsSchema.json`
-> 都是某次导出的快照，会落后于源码。
+> 逐个工具的说明见插件里的 `Documentation/AI控制Unreal_MusicDoll工具集.md` 与
+> `Documentation/AI控制Unreal_MusicDoll装配工具集.md`（后者是装配那套：入口清单、九种乐器的差异表、
+> 调用顺序、成败判据）；名字与参数以 `MusicDollTools.h` / `MusicDollAssemblyTools.h` 为准——
+> 那两份文档和 `Saved/MusicDollToolsSchema.json` 都是某次导出的快照，会落后于源码。
 
 ## 16. 脚本
 
@@ -387,6 +404,7 @@ state = assembly.inspect_assembly(performer)
 
 - 导出那半边：`music-doll-export-to-fbx`（闸门、父级判定、烘焙、manifest 字段含义）
 - Blender 里的控件与演员父级空物体：`music-doll-instrument-controls`
-- 插件工具集（两套、27 个工具、MCP 与 Python 的调法）：本文第 14 节
-- 工具集的逐个说明：插件里的 `Documentation/AI控制Unreal_MusicDoll工具集.md`（描述性文档，数目与清单以
+- 插件工具集（两套、28 个工具、MCP 与 Python 的调法）：本文第 14 节
+- 工具集的逐个说明：插件里的 `Documentation/AI控制Unreal_MusicDoll工具集.md`、
+  `Documentation/AI控制Unreal_MusicDoll装配工具集.md`（描述性文档，数目与清单以
   `MusicDollTools.h` / `MusicDollAssemblyTools.h` 为准）

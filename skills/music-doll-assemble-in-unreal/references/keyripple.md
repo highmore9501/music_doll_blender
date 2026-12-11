@@ -76,9 +76,21 @@ KR_<角色>（KeyRippleUnreal）
 
 ## 5. 序列与控件
 
-1. 新建 LevelSequence，给 body、keys 各加一个 possessable 绑定；
-2. `unreal.ControlRigSequencerLibrary.find_or_create_control_rig_track(world, sequence, rig_class, binding)`；
-3. 打开序列，调 `unreal.KeyRippleControlRigProcessor.setup_all_objects(performer)`。
+1. 打开目标序列（钢琴用 `/Game/双钢琴`）；
+2. 给两套 rig 各绑一条轨道——钢琴是 body、keys 两条，根控件不同：
+
+   ```python
+   assembly = unreal.MusicDollAssemblyTools
+   assembly.ensure_control_rig_track(body, "/Game/MyCharacters/<角色>/<角色>_CtrlRig_Asset",
+                                     "controller_root")
+   assembly.ensure_control_rig_track(keys, "/Game/MusicInstructment/<角色>键盘/<角色>_keys_CtrlRig_Asset",
+                                     "piano_key_root")
+   ```
+
+   运行时资产没有生成类，`find_or_create_control_rig_track` 收不了它，所以这一步只走这个入口；
+   第四个参数是序列路径，留空就用当前打开的那个序列。
+3. 初始化：`assembly.setup_performer_control_rig(performer)`（内部 `setup_all_objects`）、
+   `assembly.initialize_instrument_control_rig(performer)`（内部 `init_piano`，见第 7 节）。
 
 `setup_all_objects` 只建控件、不建图表，顺序是：`base_root` → `controller_root` → 手掌 `H_*`/`HP_*` →
 脚 `F_*`/`FP_*` → `Mid_Hand` → 手指 `0_L`…`9_R` → `ext_*` → `Look_At`/`Head_Control` →
@@ -122,7 +134,8 @@ unreal.BlueprintEditorLibrary.compile_blueprint(target)
 1. 从现成钢琴的琴键 rig 导出图表文本，导进新琴键 rig。这个图表通常只有 3 个节点：
    `BeginExecution` → `Apply Float Channels To Curves` + 一个折叠节点，没有骨骼引用；
 2. 编译、保存；
-3. 打开序列，调 `unreal.KeyRipplePianoProcessor.init_piano(performer)`：
+3. 打开序列，`assembly.initialize_instrument_control_rig(performer)`（内部是
+   `unreal.KeyRipplePianoProcessor.init_piano(performer)`，两者等价）：
    - `UpdatePianoMaterials`：按每个材质槽名最后的键号建 `MAT_Key_<n>`，白键挂 `mat_key_white`、
      黑键挂 `mat_key_black`，写进 `/Game/Materials/`；
    - `InitPianoKeyControlRig`：建 `piano_key_root` 和每个键一个 float 控件；
@@ -130,6 +143,9 @@ unreal.BlueprintEditorLibrary.compile_blueprint(target)
 
    跑完琴键 rig 应有 88 个控件（`piano_key_root` + 87 个键），`Piano` 的 87 个材质槽都指向
    `MAT_Key_<n>`。保存序列、rig、关卡。
+
+   调之前 `KeyMatWhite` / `KeyMatBlack` 必须已经填好——缺一个 `init_piano` 会直接返回、
+   一个通道都不建。工具集入口会先查这两项，缺了在回执里明说。
 
 **`/Game/Materials/MAT_Key_*` 是所有钢琴共用的公共材质**，清理演奏者时不要删这个目录，
 只删这个演奏者自己的资产目录。

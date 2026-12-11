@@ -10,3 +10,4 @@ temp/
 skills/music-doll-assemble-in-unreal/scripts/results/
 skills/music-doll-retarget-in-unreal/scripts/results/
 _ue_mcp/
+_tmp**/*
