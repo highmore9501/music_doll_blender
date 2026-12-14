@@ -271,6 +271,9 @@ config.setup_all_objects()
 
 两种都做完以后，文件里只有模块的 `Head_Control_<后缀>` / `Look_At_<后缀>` 还在，test 那对已删。
 
+> 这张表只管**有头部控件的乐器**（钢琴 / 古筝 / 架子鼓 / 竖琴）。小提琴和电吉他这两种情况都不走：
+> 它们连控件带约束都不要，见「小提琴 / 电吉他：不要头部控件、不要 Look_At、也不要上半身链」一节。
+
 **动作等价验收时会把这条链临时静音**：钢琴/古筝的视点挂在被双手驱动的 `Middle_Hand` 下，
 动一下手视点就动，躯干跟着弯——那时"test vs 实际逐骨对比"必然对不上，但那是**设计行为**，
 不是装错了。所以采样期间只静音 `MD_IK_upper` / `MD_Rot_upper`，链本身用独立的功能探针验收
@@ -313,7 +316,8 @@ config.setup_all_objects()
   这是可以接受的；不要为了让它“完全一致”去改 `ext`/pole 的层级。
 
 **清理**：确认没有残留引用后，删除 test 空物体（没装头链是 28 个；rig 阶段装了上半身链的
-是 30 个，多 `Head_Control_test` / `Look_At_test`）；保留 `MusicDoll_Rig_Progress`，
+是 30 个，多 `Head_Control_test` / `Look_At_test` —— 小提琴和电吉他则在装之前就把这对连同
+`MD_IK_upper` / `MD_Rot_upper` 一起删掉，所以它们始终是 28 个）；保留 `MusicDoll_Rig_Progress`，
 另写 `MusicDoll_Instrument_Progress` 文本块记录本次安装（含"上半身/头部链"一行）。
 默认删除，`--keep-test` 可保留。
 
@@ -361,6 +365,28 @@ SF_Mia
 2. **左手是“手带着手指”**：`1_L`…`4_L`、`T_L` 都在 `H_L` 下，和 test 层级一致，
    所以左手可以完整地做 test/实际逐骨对比。
 
+## 小提琴 / 电吉他：不要头部控件、不要 Look_At、也不要上半身链（作者 2026-12-13 定）
+
+这两件琴没有「看向哪里」的需求，**成品文件里不该出现这三样东西**：
+
+- `Head_Control_*`、`Look_At_*` 两个控件：不要建，也不要把 rig 阶段留下的那对 test 控件改名沿用
+  —— 手风琴那套「改名沿用」的做法**不适用于**这两件琴（见下面手风琴专节 B.2，那条只讲手风琴）；
+- 骨架上的上半身链约束：**`首.MD_IK_upper`（颈上 IK）和 `頭.MD_Rot_upper`（头骨复制旋转）也要删掉**。
+  这两条是给「有头部控件的乐器」用的，没有控件就等于一条牵不到东西的 IK，不要留在文件里。
+
+`rig_upper` 会在文件里留下这对控件 + 这两条约束。装乐器控件之前按顺序清掉：
+
+1. 删 `Head_Control_test`、`Look_At_test` 两个空物体；
+2. 删 `首.MD_IK_upper`、`頭.MD_Rot_upper` 两条约束（不是 mute，是删）。
+   只删控件、把约束留成空目标时姿势看着不变（实测 rest 网格只动 0.0008 mm），但那是两条指向空的目标，
+   导出到引擎是垃圾引用，而且下一个人看文件会以为这条链还在用；
+3. 再跑安装：适配器没有 `head_chain`、映射表里也没有头部那两项，脚本只映射 28 项。
+
+装完的自查：物体名里搜 `Head_Control` / `Look_At` 一个都没有，
+骨架约束里搜 `MD_IK_upper` / `MD_Rot_upper` 也是零；
+`verify_instrument_controls.py` 的 `head_chain` 一节报 `checked: false（这个乐器没有声明 head_chain）`
+是**正确状态**，不是漏装。
+
 ## 已内置的乐器适配器
 
 `adapters/` 下按乐器放外部适配器；脚本用 `--adapter-file` 加载，不需要改安装脚本。
@@ -370,9 +396,9 @@ SF_Mia
 | 钢琴 | `key_ripple` | `adapters/key_ripple.py` | 无要求，保持原位 | 有（`Head_Control` + `Look_At`，挂在 `Mid_Hand` 下） |
 | 古筝 | `zheng_drift` | `adapters/zheng_drift.py` | 无要求，保持原位 | 有（`Head_Control` + `Look_At`，挂在 `Middle_Hand` 下） |
 | 架子鼓 | `beat_bloom` | `adapters/beat_bloom.py` | 无要求，保持原位 | 有（`Head_Control` + `Look_At`，`Middle_Hand` 走关键帧） |
-| 吉他 | `fret_dance` | `adapters/fret_dance.py` | 胸骨 `上半身2`；`--variant finger_style/electric/bass`；模块没有脚控件，用 `fallback_controls` 补 | 没有 |
+| 吉他 | `fret_dance` | `adapters/fret_dance.py` | 胸骨 `上半身2`；`--variant finger_style/electric/bass`；模块没有脚控件，用 `fallback_controls` 补 | 没有，**也不许加**（见上一节） |
 | 手风琴 | `bellows_pulse` | `adapters/bellows_pulse.py` | 胸骨 `上半身2`；setup 已建目标留空的约束 | 没有（rig 阶段搭过头链的，改名沿用即可，见下面手风琴专节） |
-| 小提琴 / 中提琴 | `string_flow` | 内置（`--variant violin`） | 颈骨 `首` | 没有 |
+| 小提琴 / 中提琴 | `string_flow` | 内置（`--variant violin`） | 颈骨 `首` | 没有，**也不许加**（见上一节） |
 | 大提琴 | `string_flow` | 内置（`--variant cello`） | 必须给尾钉锚点 | 没有 |
 | 竖琴 | `harp_glide` | 尚未实测 | 必须给支点锚点 | 有 `Look_At` 与 `Head`（不是 `Head_Control`），暂未接 |
 
@@ -440,6 +466,8 @@ ADAPTER = {
    按 naming 约定，装之前先把它们改名成 `Head_Control_<后缀>` / `Look_At_<后缀>`（只改对象名，
    约束按 ID 引用，不用动），这样交付文件里所有控件都带后缀、跟其它演奏者一致。
    （旧版脚本会把这些 `*_test` 的引用误判成"没换干净"并中止；2026-12-05 已改成只检查**本轮要删的**那批。）
+   **这条只适用手风琴**：小提琴和电吉他连控件都不该留（作者 2026-12-13 定），
+   那两件琴要按「小提琴 / 电吉他：不要头部控件，也不要 Look_At」一节把控件和约束一起删掉。
 
 安装命令和别的乐器一样，显式给 `--instrument-object keyboard`（右键区网格登记成演奏者乐器物体）：
 

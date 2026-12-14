@@ -4,7 +4,7 @@
 只放「两边都要用」的领域数据与换算：
 
 - 左右手、五指、右手键区类型等基本常量；
-- 左手每一排代表什么功能（1 对位低音 … 6 减七和弦）；
+- 左手每一排代表什么功能（从最外面数：主低音、大三、小三、属七、减七；六排琴最里面多一排对位低音）；
 - 右手按钮每排的键数规则（第 1/3/5 排 N 颗，第 2/4 排 N−1 颗）；
 - midi 音高 → 音名（**只用于面板显示**，数据一律用 midi 数字，避免两套口径打架）。
 
@@ -79,16 +79,20 @@ RIGHT_COLUMN_SEMITONE_STEP = 3
 #: 第 2/4 排比第 1/3/5 排少一颗按钮
 RIGHT_SHORT_ROWS = (2, 4)
 
-# ── 左手：每排的功能（1 基，排数不足时从第 6 排往上减）──────
+# ── 左手：每排的功能（1 基，从最外面那一排往里数）──────────
+#
+# 真实的 Stradella 左手：最外面一排是主低音（五度圈上这一列的根音），往里依次是
+# 大三、小三、属七、减七；只有六排的琴在最里面（靠琴体那一侧）多一排对位低音。
+# 所以排数少于六的琴是从主低音那一排起往外数，而不是把表头的那几排砍掉。
 
-LEFT_ROW_LABELS = {
-    1: "对位低音",
-    2: "主低音",
-    3: "大三和弦",
-    4: "小三和弦",
-    5: "属七和弦",
-    6: "减七和弦",
-}
+#: 从最外面往里数的五排：主低音与四种和弦。
+LEFT_CHORD_ROW_LABELS = ("主低音", "大三和弦", "小三和弦", "属七和弦", "减七和弦")
+
+#: 最里面那排（只在六排琴上存在）的名字。
+LEFT_COUNTER_BASS_LABEL = "对位低音"
+
+#: 左手排数的上界：六排是四种和弦齐全的琴。
+LEFT_ROW_LIMIT = 6
 
 
 # ── 换算函数 ──────────────────────────────────────────────
@@ -138,6 +142,13 @@ def right_button_pitch_range(anchor_note: int, first_row_keys: int) -> tuple[int
 
 
 def left_row_labels(rows: int) -> list[str]:
-    """左手每一排的功能名（排数不足时只取前几排）。"""
-    return [LEFT_ROW_LABELS[row] for row in range(1, int(rows) + 1)
-            if row in LEFT_ROW_LABELS]
+    """左手每一排的功能名，1 基、从最外面那一排数起。
+
+    排数不够时缺的是里面那几排：三排的琴是主低音 / 大三 / 小三，四排加属七，
+    五排再加减七，六排才在最里面多出对位低音。与 Rust 端
+    `left_stradella::LeftRowLayout::for_rows` 的排表一致。
+    """
+    row_total = max(0, min(int(rows), LEFT_ROW_LIMIT))
+    if row_total > len(LEFT_CHORD_ROW_LABELS):
+        return [LEFT_COUNTER_BASS_LABEL, *LEFT_CHORD_ROW_LABELS]
+    return list(LEFT_CHORD_ROW_LABELS[:row_total])

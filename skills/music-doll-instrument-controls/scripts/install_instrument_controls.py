@@ -718,6 +718,28 @@ def align_controls(test_matrices, actual_objects):
     bpy.context.view_layer.update()
 
 
+def realign_head_chain_controls(head_plan, test_matrices, actual_objects):
+    """上半身 / 头部链的两个控件在所有控件摆完之后再摆一次。
+
+    视点控件（`Look_At`）挂在模块的 `Mid_Hand` 下，而 `Mid_Hand` 的位置是**驱动**出来的
+    （双手位置的中点）。驱动源（手掌、手指）和它几乎同一层级，`align_controls` 按层级深度分组摆，
+    父级要等驱动算完才到位 —— 视点控件在同一次遍历里先摆、父级后动，世界位置就偏了
+    （实测一份摆好钢琴坐姿的文件偏出 1.03 m）。这里在所有控件都摆完、驱动收敛之后再按世界坐标摆一次。
+    """
+    if head_plan.get("mode") != "test":
+        return 0
+    realigned = 0
+    for test_name in (head_plan.get("test_mapping") or {}):
+        actual_object = actual_objects.get(test_name)
+        if actual_object is None:
+            continue
+        set_world_pose(actual_object, test_matrices[test_name])
+        realigned += 1
+    if realigned:
+        bpy.context.view_layer.update()
+    return realigned
+
+
 def check_alignment(test_matrices, actual_objects):
     max_translation = 0.0
     max_rotation_degrees = 0.0
@@ -1237,6 +1259,7 @@ def main():
 
     test_matrices = snapshot_test_matrices(test_objects)
     align_controls(test_matrices, actual_objects)
+    realign_head_chain_controls(head_plan, test_matrices, actual_objects)
     align_max_translation, align_max_rotation, align_worst = check_alignment(
         test_matrices, actual_objects)
     log("对齐最大误差：%.9f m / %.9f°" % (align_max_translation, align_max_rotation))

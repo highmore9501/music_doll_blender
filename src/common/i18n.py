@@ -313,6 +313,35 @@ _DICT: dict[str, dict[str, str]] = {
         "zh": "设置失败：未找到角色 addons 目录，请先在「角色选择器」新建角色（初始化角色）",
         "en": "Setup failed: character addons directory not found, please create a new performer in Performer Selector first"},
 
+
+    "请先选中两个对象（起点→终点）再运行脚本！": {
+        "zh": "请先选中两个对象（起点→终点）再运行脚本！",
+        "en": "Select two objects (start → end) before running the script!"},
+    "Barre": {"zh": "横按", "en": "Barre"},
+    "End": {"zh": "末端", "en": "End"},
+    "Release": {"zh": "释放", "en": "Release"},
+    "Up": {"zh": "上", "en": "Up"},
+    "Down": {"zh": "下", "en": "Down"},
+    "Please select a valid animation configuration file": {
+        "zh": "请选择有效的动画配置文件",
+        "en": "Please select a valid animation configuration file"},
+    "Left hand animation file not found or specified": {
+        "zh": "左手动画文件未找到或未指定",
+        "en": "Left hand animation file not found or specified"},
+    "Right hand animation file not found or specified": {
+        "zh": "右手动画文件未找到或未指定",
+        "en": "Right hand animation file not found or specified"},
+    "String animation file not found or specified": {
+        "zh": "弦动画文件未找到或未指定",
+        "en": "String animation file not found or specified"},
+    "Controller root animation file not found or specified": {
+        "zh": "控制器根动画文件未找到或未指定",
+        "en": "Controller root animation file not found or specified"},
+    "P0": {"zh": "P0", "en": "P0"},
+    "P1": {"zh": "P1", "en": "P1"},
+    "P2": {"zh": "P2", "en": "P2"},
+    "P3": {"zh": "P3", "en": "P3"},
+    "P4": {"zh": "P4", "en": "P4"},
     # ═══════════════════════════════════════════════════════════
     # KeyRipple UI
     # ═══════════════════════════════════════════════════════════
@@ -388,6 +417,14 @@ _DICT: dict[str, dict[str, str]] = {
         "en": "Generation failed: piano key animation was not written to target instrument %s (see console)"},
     "状态已保存: 左%s/%s 右%s/%s": {"zh": "状态已保存: 左%s/%s 右%s/%s", "en": "State saved: L%s/%s R%s/%s"},
 
+
+    "Please select .keyripple file": {
+        "zh": "请选择 .keyripple 文件",
+        "en": "Please select .keyripple file"},
+    "Selected file is not a .keyripple file": {
+        "zh": "选中的不是 .keyripple 文件",
+        "en": "Selected file is not a .keyripple file"},
+    "Middle position": {"zh": "中间位置", "en": "Middle position"},
     # ═══════════════════════════════════════════════════════════
     # StringFlow UI
     # ═══════════════════════════════════════════════════════════
@@ -470,9 +507,6 @@ _DICT: dict[str, dict[str, str]] = {
     "No animations were generated successfully": {
         "zh": "没有动画生成成功",
         "en": "No animations were generated successfully"},
-    "请先在下拉框选中要复制的角色": {
-        "zh": "请先在下拉框选中要复制的角色",
-        "en": "Please select a performer from the dropdown to duplicate"},
     # StringFlow section labels used in panel draw
     "初始化": {"zh": "初始化", "en": "Initialization"},
     "Recorder Info I/O": {"zh": "记录器信息 I/O", "en": "Recorder Info I/O"},
@@ -485,6 +519,17 @@ _DICT: dict[str, dict[str, str]] = {
     "导入": {"zh": "导入", "en": "Import"},
     "导出到 Unreal": {"zh": "导出到 Unreal", "en": "Export to Unreal"},
 
+
+    "生成失败: %s": {"zh": "生成失败: %s", "en": "Generation failed: %s"},
+    "请选择 .string_flow 文件（且包含 left_hand_animation_file）": {
+        "zh": "请选择 .string_flow 文件（且包含 left_hand_animation_file）",
+        "en": "Choose a .string_flow file that contains left_hand_animation_file"},
+    "请选择 .string_flow 文件（且包含 right_hand_animation_file）": {
+        "zh": "请选择 .string_flow 文件（且包含 right_hand_animation_file）",
+        "en": "Choose a .string_flow file that contains right_hand_animation_file"},
+    "请选择 .string_flow 文件（且包含 string_animation_file）": {
+        "zh": "请选择 .string_flow 文件（且包含 string_animation_file）",
+        "en": "Choose a .string_flow file that contains string_animation_file"},
     # ═══════════════════════════════════════════════════════════
     # ZhengDrift UI
     # ═══════════════════════════════════════════════════════════
@@ -518,6 +563,47 @@ _DICT: dict[str, dict[str, str]] = {
         "zh": "动画配置文件路径（.zhengdrift）或手部动画文件路径",
         "en": "Animation config path (.zhengdrift) or hand animation file path"},
 
+
+    "采集头部原点": {"zh": "采集头部原点", "en": "Capture Head Origin"},
+    "还原头部原点": {"zh": "还原头部原点", "en": "Restore Head Origin"},
+    "Left hand state has been set": {"zh": "左手状态已设置", "en": "Left hand state has been set"},
+    "Right hand state has been set": {"zh": "右手状态已设置", "en": "Right hand state has been set"},
+    "Left hand state has been loaded": {"zh": "左手状态已加载", "en": "Left hand state has been loaded"},
+    "Right hand state has been loaded": {"zh": "右手状态已加载", "en": "Right hand state has been loaded"},
+    "已采集头部原点": {"zh": "已采集头部原点", "en": "Head origin captured"},
+    "已还原头部原点": {"zh": "已还原头部原点", "en": "Head origin restored"},
+    "采集失败：请确认 Head_Control 已创建": {
+        "zh": "采集失败：请确认 Head_Control 已创建",
+        "en": "Capture failed: make sure Head_Control exists"},
+    "骨骼中不存在头部原点，请先采集": {
+        "zh": "骨骼中不存在头部原点，请先采集",
+        "en": "This armature has no head origin yet; capture one first"},
+    "Please select an animation file": {"zh": "请选择动画文件", "en": "Please select an animation file"},
+    "Left hand animation generated": {"zh": "左手动画已生成", "en": "Left hand animation generated"},
+    "Right hand animation generated": {"zh": "右手动画已生成", "en": "Right hand animation generated"},
+    "String vibration animation generated": {
+        "zh": "弦振动动画已生成",
+        "en": "String vibration animation generated"},
+    "头部采样": {"zh": "头部采样", "en": "Head Sampling"},
+    "保存 / 加载左右手状态时，会一并采集 / 还原该状态下的头部位置": {
+        "zh": "保存 / 加载左右手状态时，会一并采集 / 还原该状态下的头部位置",
+        "en": "Saving or loading a hand state also captures or restores the head position for that state"},
+    "头部原点 = 默认坐姿下的头部位置（判断哪只手离头更远）": {
+        "zh": "头部原点 = 默认坐姿下的头部位置（判断哪只手离头更远）",
+        "en": "Head origin = the head position in the default sitting pose (it tells which hand is farther from the head)"},
+    "已采集": {"zh": "已采集", "en": "Captured"},
+    "未采集": {"zh": "未采集", "en": "Not captured"},
+    "No animations were generated": {"zh": "没有生成任何动画", "en": "No animations were generated"},
+    "远端（0 弦区域）": {"zh": "远端（0 弦区域）", "en": "Far (0-string zone)"},
+    "中间（10 弦区域）": {"zh": "中间（10 弦区域）", "en": "Middle (10-string zone)"},
+    "近端（20 弦区域）": {"zh": "近端（20 弦区域）", "en": "Near (20-string zone)"},
+    "普通拨弦": {"zh": "普通拨弦", "en": "Normal pluck"},
+    "按弦": {"zh": "按弦", "en": "Press"},
+    "摇指": {"zh": "摇指", "en": "Tremolo"},
+    "Press": {"zh": "按", "en": "Press"},
+    "Tremolo": {"zh": "摇指", "en": "Tremolo"},
+    "Generated %d animation(s)": {"zh": "已生成 %d 段动画", "en": "Generated %d animation(s)"},
+    "头部样本 %d/12，头部原点%s": {"zh": "头部样本 %d/12，头部原点%s", "en": "Head samples %d/12, head origin %s"},
     # ═══════════════════════════════════════════════════════════
     # HarpGlide UI
     # ═══════════════════════════════════════════════════════════
@@ -587,6 +673,33 @@ _DICT: dict[str, dict[str, str]] = {
         "zh": "已更名 %d 个 Shape Key（跳过：已带方向后缀 %d 个，同名 %d 个）",
         "en": "Renamed %d shape key(s) (skipped: %d already carrying a side suffix, %d with a duplicate name)"},
 
+
+    "Harp Glide 竖琴": {"zh": "Harp Glide 竖琴", "en": "Harp Glide Harp"},
+    "竖琴配置已保存": {"zh": "竖琴配置已保存", "en": "Harp settings saved"},
+    "脚部休息位置已保存": {"zh": "脚部休息位置已保存", "en": "Foot rest position saved"},
+    "脚部休息位置已加载": {"zh": "脚部休息位置已加载", "en": "Foot rest position loaded"},
+    "已保存手部+头部姿势：%s %s": {"zh": "已保存手部+头部姿势：%s %s", "en": "Hand + head pose saved: %s %s"},
+    "已加载手部+头部姿势：%s %s": {"zh": "已加载手部+头部姿势：%s %s", "en": "Hand + head pose loaded: %s %s"},
+    "踏板已保存：%s %s": {"zh": "踏板已保存：%s %s", "en": "Pedal saved: %s %s"},
+    "踏板已加载：%s %s": {"zh": "踏板已加载：%s %s", "en": "Pedal loaded: %s %s"},
+    "竖琴倾斜已保存：%s": {"zh": "竖琴倾斜已保存：%s", "en": "Harp tilt saved: %s"},
+    "竖琴倾斜已加载：%s": {"zh": "竖琴倾斜已加载：%s", "en": "Harp tilt loaded: %s"},
+    "请先选择有效的 .harpglide 报告文件": {
+        "zh": "请先选择有效的 .harpglide 报告文件",
+        "en": "Choose a valid .harpglide report file first"},
+    "演奏者动画生成完成": {"zh": "演奏者动画生成完成", "en": "Performer animation generated"},
+    "乐器动画生成完成": {"zh": "乐器动画生成完成", "en": "Instrument animation generated"},
+    "全部动画生成完成": {"zh": "全部动画生成完成", "en": "All animations generated"},
+    "批量生成完成": {"zh": "批量生成完成", "en": "Batch generation finished"},
+    "线性分布完成": {"zh": "线性分布完成", "en": "Linear distribution finished"},
+    "HarpGlide 控件已就绪（弦数：%d）": {
+        "zh": "HarpGlide 控件已就绪（弦数：%d）",
+        "en": "HarpGlide controllers are ready (strings: %d)"},
+    "弦 %d Shape Key 创建完成": {"zh": "弦 %d Shape Key 创建完成", "en": "String %d shape key created"},
+    "Left": {"zh": "左手", "en": "Left"},
+    "Right": {"zh": "右手", "en": "Right"},
+    "生成失败：%s": {"zh": "生成失败：%s", "en": "Generation failed: %s"},
+    "失败：%s": {"zh": "失败：%s", "en": "Failed: %s"},
     # ═══════════════════════════════════════════════════════════
     # WindRise UI
     # ═══════════════════════════════════════════════════════════
@@ -689,6 +802,13 @@ _DICT: dict[str, dict[str, str]] = {
     # WindRise MIDI note items
     "MIDI 音高 %s": {"zh": "MIDI 音高 %s", "en": "MIDI note %s"},
 
+
+    "已捕获 controller_root_offset 到 rest_offset": {
+        "zh": "已捕获 controller_root_offset 到 rest_offset",
+        "en": "Captured controller_root_offset into rest_offset"},
+    "未找到 controller_root_offset，请先 Setup Objects": {
+        "zh": "未找到 controller_root_offset，请先 Setup Objects",
+        "en": "controller_root_offset not found; run Setup Objects first"},
     # ═══════════════════════════════════════════════════════════
     # BeatBloom UI
     # ═══════════════════════════════════════════════════════════
@@ -752,6 +872,33 @@ _DICT: dict[str, dict[str, str]] = {
     "重命名当前角色": {"zh": "重命名当前角色", "en": "Rename Current Performer"},
     "新名字": {"zh": "新名字", "en": "New Name"},
 
+
+    "请先选中目标骨骼": {"zh": "请先选中目标骨骼", "en": "Select a target armature first"},
+    "骨骼中没有残留的旧 state 键": {
+        "zh": "骨骼中没有残留的旧 state 键",
+        "en": "No legacy state keys left on this armature"},
+    "已清理 %d 个旧版残留 state 键": {"zh": "已清理 %d 个旧版残留 state 键", "en": "Cleared %d legacy state keys"},
+    "BeatBloom 控件已就绪": {"zh": "BeatBloom 控件已就绪", "en": "BeatBloom controllers are ready"},
+    "请选择 .drumkit 文件": {"zh": "请选择 .drumkit 文件", "en": "Choose a .drumkit file"},
+    "请先加载 Drumkit 配置": {"zh": "请先加载 Drumkit 配置", "en": "Load a drumkit config first"},
+    "已保存 rest 状态": {"zh": "已保存 rest 状态", "en": "Rest state saved"},
+    "请先选择有效的 .beatbloom 文件": {
+        "zh": "请先选择有效的 .beatbloom 文件",
+        "en": "Choose a valid .beatbloom file first"},
+    "已加载 drumkit：%s": {"zh": "已加载 drumkit：%s", "en": "Drumkit loaded: %s"},
+    "已加载 %s": {"zh": "已加载 %s", "en": "Loaded %s"},
+    "骨骼中不存在 %s 状态数据，请先 Set": {
+        "zh": "骨骼中不存在 %s 状态数据，请先 Set",
+        "en": "This armature has no %s state data yet; use Set first"},
+    "动画已生成：%s": {"zh": "动画已生成：%s", "en": "Animation generated: %s"},
+    "加载失败：%s": {"zh": "加载失败：%s", "en": "Load failed: %s"},
+    "找不到动画文件：%s": {"zh": "找不到动画文件：%s", "en": "Animation file not found: %s"},
+    "找不到 shape key 动画文件：%s": {
+        "zh": "找不到 shape key 动画文件：%s",
+        "en": "Shape key animation file not found: %s"},
+    "执行动画时出错：%s": {"zh": "执行动画时出错：%s", "en": "Failed while running the animation: %s"},
+    "复制集合失败：%s": {"zh": "复制集合失败：%s", "en": "Copying the collection failed: %s"},
+    "Limbs": {"zh": "肢体", "en": "Limbs"},
     # ═══════════════════════════════════════════════════════════
     # 公共工具 (common/tools/)
     # ═══════════════════════════════════════════════════════════
@@ -801,6 +948,15 @@ _DICT: dict[str, dict[str, str]] = {
     "未初始化轴旋转参数": {"zh": "未初始化轴旋转参数", "en": "Axis rotation settings not initialized"},
     "未初始化轴移动参数": {"zh": "未初始化轴移动参数", "en": "Axis translation settings not initialized"},
 
+
+    "请先在路径框中填写或浏览选择文件路径": {
+        "zh": "请先在路径框中填写或浏览选择文件路径",
+        "en": "Fill in the path box or browse to a file first"},
+    "控制器同步完成": {"zh": "控制器同步完成", "en": "Controllers synced"},
+    "映射已导出：": {"zh": "映射已导出：", "en": "Mapping exported: "},
+    "映射已导入：": {"zh": "映射已导入：", "en": "Mapping imported: "},
+    "手指骨骼修正完成": {"zh": "手指骨骼修正完成", "en": "Finger bones fixed"},
+    "修正失败: ": {"zh": "修正失败: ", "en": "Fix failed: "},
     # ═══════════════════════════════════════════════════════════
     # 工具模块提示文本
     # ═══════════════════════════════════════════════════════════
@@ -1234,9 +1390,92 @@ _DICT: dict[str, dict[str, str]] = {
         "zh": "记录 pivot_left / pivot_right 的位置 + 旋转；accordion_pivot 是静态极向，不采样",
         "en": "Records location + rotation of pivot_left / pivot_right; accordion_pivot is a static pole target and is not sampled"},
 
+
+    # ── 动画（读 Rust 产物）──
+    "动画产物清单": {"zh": "动画产物清单", "en": "Animation Manifest"},
+    "Rust 侧写出的 .bellows 产物清单，动画按它写进场景": {
+        "zh": "Rust 侧写出的 .bellows 产物清单，动画按它写进场景",
+        "en": "The .bellows manifest written by the app; the animation is written into the scene from it"},
+    "请先选择 .bellows 动画产物清单": {
+        "zh": "请先选择 .bellows 动画产物清单",
+        "en": "Choose the .bellows animation manifest first"},
+    "动画已写入：手部 %d 个控制器 / 枢轴 %d 个 / 按键 %d 条曲线": {
+        "zh": "动画已写入：手部 %d 个控制器 / 枢轴 %d 个 / 按键 %d 条曲线",
+        "en": "Animation written: %d hand controllers / %d pivots / %d key curves"},
+    "动画（读 Rust 产物）": {"zh": "动画（读 Rust 产物）", "en": "Animation (Reads the App's Output)"},
+    "产物清单 (.bellows)": {"zh": "产物清单 (.bellows)", "en": "Manifest (.bellows)"},
+    "读清单里的手部 / 枢轴 / 按键形变三份文件；写入前先清掉上一次的关键帧与 shape key 曲线": {
+        "zh": "读清单里的手部 / 枢轴 / 按键形变三份文件；写入前先清掉上一次的关键帧与 shape key 曲线",
+        "en": "Reads the three files the manifest points at — hands, pivots and key deformation — and clears the previous keyframes and shape-key curves before writing"},
+    "控制器与键区网格要已就位（先「设置所有对象」并加载基准手型）": {
+        "zh": "控制器与键区网格要已就位（先「设置所有对象」并加载基准手型）",
+        "en": "Controllers and both key-zone meshes must be in place first (run Setup All Objects and load the reference hand)"},
+
+    # 动画写入时的校验与报错
+    "请先选择 .bellows 产物清单": {"zh": "请先选择 .bellows 产物清单", "en": "Choose a .bellows manifest first"},
+    "产物清单格式不正确：顶层不是 JSON 对象": {
+        "zh": "产物清单格式不正确：顶层不是 JSON 对象",
+        "en": "Invalid manifest: the top level is not a JSON object"},
+    "这份清单只做到指法阶段，还没有动画文件；请跑完整的 gen": {
+        "zh": "这份清单只做到指法阶段，还没有动画文件；请跑完整的 gen",
+        "en": "This manifest only covers the fingering stage and has no animation files yet; run a full generate"},
+    "按键形变文件里没有可写入的曲线": {
+        "zh": "按键形变文件里没有可写入的曲线",
+        "en": "The key deformation file has no curves to write"},
+    "手部 / 枢轴动画文件格式不正确：顶层不是数组": {
+        "zh": "手部 / 枢轴动画文件格式不正确：顶层不是数组",
+        "en": "Invalid hand / pivot animation file: the top level is not an array"},
+    "按键形变文件格式不正确：顶层不是数组": {
+        "zh": "按键形变文件格式不正确：顶层不是数组",
+        "en": "Invalid key deformation file: the top level is not an array"},
+    "手部动画里的控制器在场景里一个都找不到：请检查当前角色是否选对、以及有没有跑过「设置所有对象」": {
+        "zh": "手部动画里的控制器在场景里一个都找不到：请检查当前角色是否选对、以及有没有跑过「设置所有对象」",
+        "en": "None of the controllers named in the hand animation exist in the scene: check that the right performer is selected and that Setup All Objects has been run"},
+    "产物清单不存在：%s": {"zh": "产物清单不存在：%s", "en": "Manifest not found: %s"},
+    "这不是 BellowsPulse 的产物清单（format = %s）": {
+        "zh": "这不是 BellowsPulse 的产物清单（format = %s）",
+        "en": "This is not a BellowsPulse manifest (format = %s)"},
+    "产物清单里缺少：%s": {"zh": "产物清单里缺少：%s", "en": "Missing from the manifest: %s"},
+    "场景里找不到控制器 %s：请先点「设置所有对象」": {
+        "zh": "场景里找不到控制器 %s：请先点「设置所有对象」",
+        "en": "Controller %s not found in the scene; click Setup All Objects first"},
+    "清单里的产物找不到：%s（清单里只记文件名，已在清单旁边与附近子目录里找过；请确认产物没有被挪走）": {
+        "zh": "清单里的产物找不到：%s（清单里只记文件名，已在清单旁边与附近子目录里找过；请确认产物没有被挪走）",
+        "en": "Output listed in the manifest not found: %s (the manifest stores file names only; it was looked for next to the manifest and in nearby subfolders — check that the output has not been moved)"},
+    "%s 找不到对应的键区网格：请在面板④里设置左键区网格，并确认右键区（目标乐器）已经指定": {
+        "zh": "%s 找不到对应的键区网格：请在面板④里设置左键区网格，并确认右键区（目标乐器）已经指定",
+        "en": "%s has no matching key-zone mesh: set the Left Key Zone Mesh under ④ and make sure the right key zone (= instrument) is assigned"},
+    "键区网格 %s 上没有任何与按键形变对得上的 shape key（排号或网格选错了）": {
+        "zh": "键区网格 %s 上没有任何与按键形变对得上的 shape key（排号或网格选错了）",
+        "en": "Key-zone mesh %s has no shape key matching the key deformation (wrong row number or wrong mesh)"},
+    "键区网格 %s 上没有 shape key，无法写按键形变": {
+        "zh": "键区网格 %s 上没有 shape key，无法写按键形变",
+        "en": "Key-zone mesh %s has no shape keys, so the key deformation cannot be written"},
+    "%s 文件不是有效的 JSON：%s": {"zh": "%s 文件不是有效的 JSON：%s", "en": "%s is not valid JSON: %s"},
+    "选中的不是 .bellows 产物清单：%s": {
+        "zh": "选中的不是 .bellows 产物清单：%s",
+        "en": "The selected file is not a .bellows manifest: %s"},
+    "生成动画失败: %s": {"zh": "生成动画失败: %s", "en": "Generating the animation failed: %s"},
+
     # ── 复制 / 重命名 ──
     "复制完成，但重建驱动与约束失败: %s": {
         "zh": "复制完成，但重建驱动与约束失败: %s",
         "en": "Duplicated, but rebuilding drivers and constraints failed: %s"},
     "重命名失败: %s": {"zh": "重命名失败: %s", "en": "Rename failed: %s"},
+
+    # ═══════════════════════════════════════════════════════════
+    # 跨模块共用的提示与短标签（多个乐器模块都会用到，只写一份）
+    # ═══════════════════════════════════════════════════════════
+    "Low": {"zh": "低", "en": "Low"},
+    "High": {"zh": "高", "en": "High"},
+    "Middle": {"zh": "中", "en": "Middle"},
+    "已导出 → %s": {"zh": "已导出 → %s", "en": "Exported → %s"},
+    "已导入 ← %s": {"zh": "已导入 ← %s", "en": "Imported ← %s"},
+    "导入失败：%s": {"zh": "导入失败：%s", "en": "Import failed: %s"},
+    "请先在「角色操作」面板设置人物信息路径": {
+        "zh": "请先在「角色操作」面板设置人物信息路径",
+        "en": "Set the performer info path in the Performer panel first"},
+    "请先在「角色操作」设置人物信息路径": {
+        "zh": "请先在「角色操作」设置人物信息路径",
+        "en": "Set the performer info path in the Performer panel first"},
 }
