@@ -416,6 +416,12 @@ _DICT: dict[str, dict[str, str]] = {
         "zh": "生成失败：钢琴键动画未能写入目标乐器 %s，详见控制台",
         "en": "Generation failed: piano key animation was not written to target instrument %s (see console)"},
     "状态已保存: 左%s/%s 右%s/%s": {"zh": "状态已保存: 左%s/%s 右%s/%s", "en": "State saved: L%s/%s R%s/%s"},
+    "Middle White = 休息手型": {
+        "zh": "Middle White = 休息手型",
+        "en": "Middle White = resting hand shape"},
+    "Middle Black = 演奏手型": {
+        "zh": "Middle Black = 演奏手型",
+        "en": "Middle Black = playing hand shape"},
 
 
     "Please select .keyripple file": {

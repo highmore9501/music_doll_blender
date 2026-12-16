@@ -703,6 +703,8 @@ class KEYRIPPLE_PT_main_panel(Panel):
                      text=T("Set"), icon='IMPORT')
         row.operator("music_doll.key_ripple_load_state",
                      text=T("Load"), icon='EXPORT')
+        box.label(text=T("Middle White = 休息手型"), icon='INFO')
+        box.label(text=T("Middle Black = 演奏手型"), icon='INFO')
 
         # 全部信息导入导出区
         # （人物信息路径由角色模块「角色操作」面板统一设置，这里不再重复）

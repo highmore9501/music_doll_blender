@@ -1,0 +1,54 @@
+{
+  "asset_name": "ABP_大肥鱼",
+  "package_path": "/Game/MyCharacters/大肥鱼",
+  "target_skeleton": "/Game/MyCharacters/大肥鱼/大肥鱼_body_Skeleton",
+  "preview_skeletal_mesh": "/Game/MyCharacters/大肥鱼/大肥鱼_body",
+  "target_mesh": "/Game/MyCharacters/大肥鱼/大肥鱼_body",
+  "target_actor_label": "大肥鱼_Body",
+  "assign_mode": "mesh_post_process",
+  "overwrite": false,
+  "defaults": {
+    "bone_forward_axis": "X_POSITIVE",
+    "simulation_space": "COMPONENT_SPACE",
+    "dummy_bone_length": 0.0,
+    "physics_settings": {
+      "world_damping_location": 0.8,
+      "world_damping_rotation": 0.8,
+      "radius": 3.0,
+      "limit_angle": 0.0
+    }
+  },
+  "regions": [
+    {
+      "name": "BackHair",
+      "prefixes": ["backHair_"],
+      "physics_settings": {"damping": 0.1, "stiffness": 0.05}
+    },
+    {
+      "name": "SideFrontHair",
+      "prefixes": ["sideHair_", "frontHair_", "ahoge"],
+      "physics_settings": {"damping": 0.1, "stiffness": 0.05}
+    },
+    {
+      "name": "Skirt",
+      "prefixes": ["Skirt_"],
+      "physics_settings": {"damping": 0.1, "stiffness": 0.3}
+    },
+    {
+      "name": "Apron",
+      "prefixes": ["apron_"],
+      "physics_settings": {"damping": 0.1, "stiffness": 0.2}
+    },
+    {
+      "name": "Ribbons",
+      "prefixes": ["neck_ribbon_", "tail_ribbon_"],
+      "physics_settings": {"damping": 0.1, "stiffness": 0.05}
+    },
+    {
+      "name": "Tail",
+      "prefixes": ["tail_"],
+      "excludes": ["tail_ribbon_"],
+      "physics_settings": {"damping": 0.1, "stiffness": 0.05}
+    }
+  ]
+}
