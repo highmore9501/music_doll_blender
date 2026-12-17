@@ -61,10 +61,12 @@ class ControllerConfig:
             "right_little_controller": "P_R",
         }
 
-        # 用于记录指板位置的五个基本点（保留为物理物体，用户可在场景中移动）
+        # 用于记录指板与琴弦位置的记录器（保留为物理物体，用户可在场景中移动）
+        # 指板固定五个基本点；guitar_string_point 放在琴孔附近的弦上
         self.guitar_fret_positions = {}
         for position in BasePositions:
             self.guitar_fret_positions[position.value] = f'Fret_{position.value}'
+        self.guitar_fret_positions['guitar_string_point'] = 'guitar_string_point'
 
     # ── 辅助方法 ──────────────────────────────────────────────────
 

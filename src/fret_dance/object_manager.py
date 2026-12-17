@@ -342,7 +342,7 @@ class BlenderObjectManager:
         return names
 
     def add_fret_markers(self):
-        """添加指板位置标记物体（Fret_P0~P4）到Blender场景中"""
+        """添加指板与琴弦位置记录器（Fret_P0~P4、guitar_string_point）到Blender场景中"""
         if bpy.context.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -359,7 +359,7 @@ class BlenderObjectManager:
             self._set_parent(obj_name, controller_root_offset)
 
     def setup_all_objects(self):
-        """一次性设置所有控制器和指板位置标记（幂等）。
+        """一次性设置所有控制器和位置记录器（幂等）。
 
         有后缀时要求角色已初始化（addons_<后缀> 存在）；否则提示先新建角色并中止。
         返回 True 表示成功，False 表示因角色未初始化而中止。
@@ -386,7 +386,7 @@ class BlenderObjectManager:
             for obj in coll.objects:
                 self.pre_obj_names.append(obj.name)
 
-        # 添加控制器和指板标记
+        # 添加控制器和位置记录器
         self.add_controllers()
         self.add_fret_markers()
 
@@ -480,7 +480,7 @@ class BlenderObjectManager:
             status = "✓ 已存在" if pole_name in bpy.data.objects else "✗ 缺失"
             print(f"  {status} {pole_name}")
 
-        print("\n\n【指板位置标记状态】")
+        print("\n\n【指板与琴弦位置记录器状态】")
         print("-" * 30)
         missing_fret_rec = []
         existing_fret_rec = []
@@ -511,7 +511,7 @@ class BlenderObjectManager:
         existing_rec = len(existing_fret_rec)
         missing_rec = len(missing_fret_rec)
 
-        print(f"\n指板标记总数: {total_rec}")
+        print(f"\n位置记录器总数: {total_rec}")
         print(f"已存在: {existing_rec}")
         print(f"缺失: {missing_rec}")
 
@@ -535,7 +535,7 @@ class BlenderObjectManager:
                     print(f"  • {obj_name}")
 
             if missing_rec > 0:
-                print("\n缺失的指板标记:")
+                print("\n缺失的位置记录器:")
                 for obj_name in missing_fret_rec:
                     print(f"  • {obj_name}")
 
