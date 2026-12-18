@@ -139,6 +139,12 @@ class StateTransfer:
             if "right_hand" not in data:
                 data["right_hand"] = {}
 
+            # HP_R、right_elbow 属于 pole 侧控件，清掉旧状态里残留的基准姿势记录
+            for saved_state_data in data["right_hand"].values():
+                if isinstance(saved_state_data, dict):
+                    saved_state_data.pop("HP_R", None)
+                    saved_state_data.pop("right_elbow", None)
+
             for ctrl_name in all_controllers:
                 ctrl_data = _read_controller(self.suffix, ctrl_name)
                 if state_value not in data["right_hand"]:

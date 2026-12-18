@@ -153,6 +153,16 @@ class BlenderObjectManager:
             self.create_or_update_object(
                 self.obj_name(obj_name), "sphere", right_hand_controller_collection)
 
+        # 添加右手极向量控件（与手指 pole 同级，只随导出/导入保存）
+        for controller_name, obj_name in self.right_pole_controllers.items():
+            self.create_or_update_object(
+                self.obj_name(obj_name), "sphere", right_hand_controller_collection)
+
+        # 添加右手肘部的 ext 辅助控件（位于 right_elbow 与 M_L 连线的中点）
+        self.create_or_update_object(
+            self.obj_name("ext_right_elbow"), "sphere",
+            right_hand_controller_collection, scale=0.7)
+
         # 添加左手手指控制器（球形空物体）
         for controller_name, obj_name in self.left_finger_controllers.items():
             self.create_or_update_object(
@@ -172,7 +182,9 @@ class BlenderObjectManager:
         """按乐器规则设置手掌/手指父子层级（对齐 Unreal 模块）
 
         - 控制器根：controller_root_offset → controller_root
-        - 左右手掌与枢轴（H_L/HP_L/H_R/HP_R）→ controller_root_offset
+        - 左手手掌与枢轴（H_L/HP_L）、右手手掌（H_R）→ controller_root_offset
+        - 右手肘部控件 right_elbow 与 ext_right_elbow → controller_root
+        - 右手枢轴 HP_R → ext_right_elbow
         - 左手（所有吉他）：手指为手掌子级
         - 右手（指弹/bass）：全部手指是手掌的子级
         - 右手（电吉他）：大拇指/中指/无名指/小指是手掌的子级，
@@ -188,9 +200,14 @@ class BlenderObjectManager:
         # 控制器根：controller_root_offset → controller_root
         self._set_parent("controller_root_offset", controller_root)
 
-        # 左右手掌与枢轴 → controller_root_offset
-        for name in ["H_L", "HP_L", "H_R", "HP_R"]:
+        # 双手手掌（H_L/H_R）与左手枢轴（HP_L）→ controller_root_offset
+        for name in ["H_L", "HP_L", "H_R"]:
             self._set_parent(name, controller_root_offset)
+
+        # 右手肘部控件与其 ext → controller_root；右手枢轴挂到 ext 下
+        self._set_parent("right_elbow", controller_root)
+        self._set_parent("ext_right_elbow", controller_root)
+        self._set_parent("HP_R", self.obj("ext_right_elbow"))
 
         # 左手：手指设置为手掌的子级
         for name in ["T_L", "I_L", "M_L", "R_L", "P_L"]:
@@ -290,7 +307,7 @@ class BlenderObjectManager:
     # ── ext 驱动 ──────────────────────────────────────────────
 
     def add_ext_drivers(self):
-        """为每个手指的 ext 辅助控件添加位置驱动 +「+X 轴指向手掌」约束
+        """为每个手指的 ext 添加位置驱动 +「+X 轴指向手掌」约束，并重建右手肘部 ext
 
         位置基准按 Electric Guitar 的层级分别显式声明（不看场景层级猜）：
 
@@ -298,8 +315,13 @@ class BlenderObjectManager:
         - 右手（电吉他）食指是**例外**：它与实际演奏用的大拇指几乎重合，运行时直接
           借用大拇指的 `ext_T_R`，所以既不创建 ext_I_R（见 add_finger_ext_and_poles），
           也不给它挂 driver / 约束；这里只清掉旧版本场景可能残留的 ext_I_R 驱动 / 约束。
+
+        右手肘部的 `ext_right_elbow` 另由 `_rebuild_right_elbow_ext` 重建：驱动复制同级的
+        `right_elbow`，跨层级的 `M_L` 由世界空间 Copy Location 约束按一半权重混入，
+        并由 Damped Track 约束指向 `M_L`；角色复制 / 重命名后变量与约束目标仍指向
+        本演奏者的控件。
         """
-        print("\n添加手指 ext 控制器驱动...")
+        print("\n添加 ext 控制器驱动...")
         is_electric_guitar = self.instruments == Instruments.ELECTRIC_GUITAR
         for hand in ["L", "R"]:
             for finger in ["T", "I", "M", "R", "P"]:
@@ -309,18 +331,76 @@ class BlenderObjectManager:
                 else:
                     # 其余手指（含电吉他拇指）都挂手掌下 → 手掌即原点
                     ext_utils.add_ext_driver(self, hand, finger, hand_is_parent=True)
-        print("  ✓ 手指 ext 控制器驱动设置完成")
+        self._rebuild_right_elbow_ext()
+        print("  ✓ 手指与右手肘部 ext 控制器驱动设置完成")
+
+    def _rebuild_right_elbow_ext(self) -> None:
+        """重建 ext_right_elbow 的位置驱动、Copy Location 与 Damped Track 约束（幂等）。
+
+        right_elbow 与 ext_right_elbow 同挂 controller_root，可由位置驱动直接复制
+        right_elbow 的局部坐标；M_L 是 H_L 的子级、与 ext_right_elbow 不在同一个
+        坐标系，不能放进同一驱动表达式做坐标运算，改由世界空间的 Copy Location
+        约束按一半权重把它混入，使 ext 落在 right_elbow 与 M_L 连线的中点；再由
+        Damped Track 约束让 +X 轴恒指向 M_L。约束先清后建，角色复制 / 重命名后
+        仍指向本演奏者的控件。
+        """
+        elbow_name = self.obj_name("right_elbow")
+        ext_name = self.obj_name("ext_right_elbow")
+        middle_left_name = self.obj_name("M_L")
+        elbow_obj = bpy.data.objects.get(elbow_name)
+        ext_obj = bpy.data.objects.get(ext_name)
+        middle_left_obj = bpy.data.objects.get(middle_left_name)
+
+        if ext_obj is None:
+            print(f"  • ext 控件 {ext_name} 不存在，跳过右手肘部 ext 驱动与约束")
+            return
+        ext_utils.clear_ext_location_drivers(ext_obj)
+        for existing_constraint in list(ext_obj.constraints):
+            if existing_constraint.type in ("COPY_LOCATION", "DAMPED_TRACK"):
+                ext_obj.constraints.remove(existing_constraint)
+
+        if elbow_obj is None:
+            print(f"  • 控制器 {elbow_name} 不存在，跳过右手肘部 ext 驱动")
+            return
+
+        for axis_index, axis_char in enumerate(["X", "Y", "Z"]):
+            driver = ext_obj.driver_add("location", axis_index).driver
+            driver.type = "SCRIPTED"
+
+            elbow_variable = driver.variables.new()
+            elbow_variable.name = "right_elbow"
+            elbow_variable.type = "TRANSFORMS"
+            elbow_target = elbow_variable.targets[0]
+            elbow_target.id = elbow_obj
+            elbow_target.transform_type = f"LOC_{axis_char}"
+            elbow_target.transform_space = "LOCAL_SPACE"
+            driver.expression = "right_elbow"
+
+        if middle_left_obj is None:
+            print(f"  • 控制器 {middle_left_name} 不存在，跳过右手肘部 ext 约束")
+            return
+
+        copy_location = ext_obj.constraints.new("COPY_LOCATION")
+        copy_location.name = "Copy_Location_M_L"
+        copy_location.target = middle_left_obj
+        copy_location.target_space = "WORLD"
+        copy_location.owner_space = "WORLD"
+        copy_location.influence = 0.5
+        ext_utils.ensure_damped_track(ext_obj, middle_left_obj)
+        print("  ✓ ext_right_elbow: 驱动复制 right_elbow"
+              " + Copy Location(M_L, 0.5) + Damped Track +X 轴指向 M_L")
 
     def get_ext_controller_names(self):
-        """生成所有 ext 辅助控件名称（含演奏者后缀）"""
+        """生成所有 ext 辅助控件名称（手指 + 右手肘部，含演奏者后缀）"""
         names = []
         for hand in ["L", "R"]:
             for finger_name in ["T", "I", "M", "R", "P"]:
                 names.append(self.obj_name(f"ext_{finger_name}_{hand}"))
+        names.append(self.obj_name("ext_right_elbow"))
         return names
 
     def get_pole_controller_names(self):
-        """生成所有手指 pole 名称（含拇指 TP_L/TP_R，含演奏者后缀）"""
+        """生成所有 pole 控件名称（手指 pole + 右手 HP_R / right_elbow，含拇指 TP_L/TP_R、演奏者后缀）"""
         names = []
         for hand in ["L", "R"]:
             for finger_name in ["T", "I", "M", "R", "P"]:
@@ -328,10 +408,12 @@ class BlenderObjectManager:
                     names.append(self.obj_name(f"TP_{hand}"))
                 else:
                     names.append(self.obj_name(f"{finger_name}_{hand}_pole"))
+        names.extend(self.obj_name(obj_name)
+                     for obj_name in self.right_pole_controllers.values())
         return names
 
     def get_pole_controller_shorts(self):
-        """生成所有手指 pole 短名（挂 ext 下，与 Unreal 端一致；不含演奏者后缀）"""
+        """生成所有 pole 短名（手指 pole + 右手 HP_R / right_elbow；不含演奏者后缀）"""
         names = []
         for hand in ["L", "R"]:
             for finger_name in ["T", "I", "M", "R", "P"]:
@@ -339,6 +421,7 @@ class BlenderObjectManager:
                     names.append(f"TP_{hand}")
                 else:
                     names.append(f"{finger_name}_{hand}_pole")
+        names.extend(self.right_pole_controllers.values())
         return names
 
     def add_fret_markers(self):
@@ -471,7 +554,7 @@ class BlenderObjectManager:
                 missing_right_finger_ctrl.append(full)
                 print(f"  ✗ {full} (缺失)")
 
-        print("\n\n【手指 ext 辅助控件与 pole 状态】")
+        print("\n\n【ext 辅助控件与 pole 状态】")
         print("-" * 30)
         for ext_name in self.get_ext_controller_names():
             status = "✓ 已存在" if ext_name in bpy.data.objects else "✗ 缺失"
@@ -691,6 +774,7 @@ class BlenderObjectManager:
         names = set()
         names.update(self.left_hand_controllers.values())
         names.update(self.right_hand_controllers.values())
+        names.update(self.right_pole_controllers.values())
         names.update(self.left_finger_controllers.values())
         names.update(self.right_finger_controllers.values())
         names.add("controller_root")
@@ -703,6 +787,7 @@ class BlenderObjectManager:
                     names.add(f"TP_{hand}")
                 else:
                     names.add(f"{finger}_{hand}_pole")
+        names.add("ext_right_elbow")
         return names
 
     def _collect_meshes(self, skel):

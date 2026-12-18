@@ -49,12 +49,8 @@ def _compute_right_recorder_name(state_value: str, ctrl_name: str,
     """从内部状态名和控制器名计算导出用的 recorder_name"""
     if ctrl_name == "H_R":
         if state_value in ("release", "up", "down"):
-            return f"Vibrato_{state_value.capitalize()}_H_R"
-        return f"Normal_P{state_value}_H_R"
-    elif ctrl_name == "HP_R":
-        if state_value in ("release", "up", "down"):
-            return f"Vibrato_{state_value.capitalize()}_HP_R"
-        return f"Normal_P{state_value}_HP_R"
+            return f"Vibrato_{state_value.capitalize()}_{ctrl_name}"
+        return f"Normal_P{state_value}_{ctrl_name}"
     else:
         finger = _FINGER_MAP.get(ctrl_name)
         if finger is None:
@@ -65,7 +61,7 @@ def _compute_right_recorder_name(state_value: str, ctrl_name: str,
 def _parse_right_recorder_name(recorder_name: str) -> tuple[str, str] | None:
     """从 recorder_name 反推出 (state_value, ctrl_name)"""
     import re
-    m = re.match(r"(?:Normal_P|Vibrato_)(\w+)_(H_R|HP_R)$", recorder_name)
+    m = re.match(r"(?:Normal_P|Vibrato_)(\w+)_(H_R)$", recorder_name)
     if m:
         state = m.group(1).lower()
         return (state, m.group(2))
@@ -136,6 +132,8 @@ class IOManager:
         right_hand_data = data.get("right_hand", {})
         for state_value, state_data in right_hand_data.items():
             for ctrl_name, ctrl_data in state_data.items():
+                if ctrl_name in ("HP_R", "right_elbow"):
+                    continue  # HP_R、right_elbow 属于 pole 侧控件，统一在 pole_controller 里导出
                 rname = _compute_right_recorder_name(
                     state_value, ctrl_name, self.use_vibrato_bar)
                 result["RIGHT_HAND_POSITIONS"][rname] = {
@@ -143,7 +141,7 @@ class IOManager:
                     "rotation": _rot(ctrl_data.get("rotation", [1, 0, 0, 0])),
                 }
 
-        # 5) pole 控件（挂在 ext 下的手指极向量，导出局部位置）
+        # 5) pole 控件（手指极向量 + 右手 HP_R / right_elbow，导出局部位置）
         print("导出 pole 控件信息...")
         pole_controllers = {}
         pole_shorts = self.get_pole_controller_shorts()
@@ -228,6 +226,10 @@ class IOManager:
 
         current_state = None  # 追踪当前 state，用于 raw 控制器名推断
         for rname, ctrl_info in rh_data.items():
+            if (rname in ("HP_R", "right_elbow")
+                    or rname.endswith("_HP_R") or rname.endswith("_right_elbow")):
+                print(f"  • 跳过旧版右手 pole 记录 {rname}（已归入 pole_controller）")
+                continue
             parsed = _parse_right_recorder_name(rname)
             if parsed is not None:
                 state_value, ctrl_name = parsed

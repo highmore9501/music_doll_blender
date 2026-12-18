@@ -30,9 +30,16 @@ class ControllerConfig:
         }
 
         # 控制右手手掌位置和手臂ik的控制器，因为右手大拇指要参与演奏，所以不被归到这一类里
+        # ext_right_elbow 由 right_elbow 与 M_L 定位，不单独保存状态
         self.right_hand_controllers = {
             "right_hand_controller": "H_R",
+        }
+
+        # 右手极向量与肘部控件：与手指 pole 同级，不参与基准姿势状态，
+        # 只在导出/导入时记入 pole_controller
+        self.right_pole_controllers = {
             "right_hand_ik_pivot_controller": "HP_R",
+            "right_elbow_controller": "right_elbow",
         }
 
         # 控制左手手指位置
@@ -86,8 +93,9 @@ class ControllerConfig:
         return names
 
     def get_all_right_controller_names(self) -> list[str]:
-        """返回右手所有控制器名称（手掌+手指）"""
+        """返回右手所有控制器名称（手掌+极向量+手指）"""
         names = list(self.right_hand_controllers.values())
+        names.extend(self.right_pole_controllers.values())
         names.extend(self.right_finger_controllers.values())
         return names
 
