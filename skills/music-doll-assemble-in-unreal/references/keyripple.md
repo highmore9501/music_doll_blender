@@ -6,6 +6,10 @@
 适用对象：Blender 里已经用 `music-doll-instrument-controls` 装好钢琴控件的演奏者，
 导出包里有 body / keys / keybody / 水晶钢琴四个网格、`manifest.json`、`rig.json` 和贴图。
 
+> **当前版本（2026-12 起）先读新版文档**：[keyripple-elbow-controls.md](keyripple-elbow-controls.md)。
+> KeyRipple 已加入 `pelvis` / 左右 `elbow` / 左右 `ext_elbow` 控件链，状态和 `.avatar` 升到
+> `control_schema_version=2`；下面旧文里“50 个控件”和旧控件清单只代表升级前的资产。
+
 ## 0. 前提
 
 - 一个**控件名完全相同**的现成钢琴 rig 当图表模板（同一套 KeyRipple 控件：`H_L`、`0_L`…`9_R`、
@@ -94,7 +98,9 @@ KR_<角色>（KeyRippleUnreal）
 
 `setup_all_objects` 只建控件、不建图表，顺序是：`base_root` → `controller_root` → 手掌 `H_*`/`HP_*` →
 脚 `F_*`/`FP_*` → `Mid_Hand` → 手指 `0_L`…`9_R` → `ext_*` → `Look_At`/`Head_Control` →
-`pole_0`…`pole_9` → 六个键盘位置控件 → 眼睛 `なごみ`。钢琴实测 50 个控件。
+`pole_0`…`pole_9` → 六个键盘位置控件 → 眼睛 `なごみ`。这是升级前的列表；当前版本还会建
+`pelvis`、左右 `elbow`、左右 `ext_elbow` 五个带后缀控件，并去掉状态里的 HP。控件总数随角色
+不同，按实际 hierarchy 和同角色旧版对比（新版应比旧版多 5 个），不要写死 50。
 建完保存 rig。
 
 ## 6. 身体图表：整段文本搬，骨名全局替换
@@ -195,7 +201,8 @@ sequence.set_playback_end(int(duration_seconds * rate))
 
 - 演员是 `KR_<角色>`，父级 `KeyRippleUnreal`，子物体相对变换 0/0/1，都在 `players` 下；
 - body 30 个形态键、32 个材质；keys 87 个形态键、87 个 `MAT_Key_*`；
-- 身体 rig 有完整图表（节点数、IK 链、`CopyRotation` 权重）和 50 个控件；
+- 身体 rig 有完整图表（节点数、IK 链、`CopyRotation` 权重）；新版比旧版多 5 个肘部相关控件，
+  用同角色旧版对照或按实际列表核对；
 - 琴键 rig 3 个节点、88 个控件；
 - 序列里 body / keys 各有一条 Control Rig 轨道，身体控件有键、琴键形变通道有键。
 

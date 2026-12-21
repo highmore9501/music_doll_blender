@@ -563,6 +563,7 @@ class KEYRIPPLE_OT_duplicate_performer(Operator):
                 scene.keyripple_props, suffix=new_name,
                 skeleton=new_perf.target_skeleton)
             key_ripple.add_ext_drivers()
+            key_ripple.add_elbow_controls()
             key_ripple._organize_performer_root()
         except Exception as e:
             self.report(
@@ -626,6 +627,7 @@ class KEYRIPPLE_OT_rename_performer(Operator):
                 scene.keyripple_props, suffix=new_name,
                 skeleton=new_perf.target_skeleton)
             key_ripple.add_ext_drivers()
+            key_ripple.add_elbow_controls()
             key_ripple._organize_performer_root()
         except Exception as e:
             self.report(

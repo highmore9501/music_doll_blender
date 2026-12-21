@@ -72,6 +72,17 @@ def _driver_protected_object_names(suffix: str) -> list:
     return protected_names
 
 
+def _clear_hp_keyframe_animation(suffix: str = "") -> None:
+    """清掉 HP_L / HP_R 的旧关键帧动作，只保留隐藏等驱动器。"""
+    for pivot_short in ("HP_L", "HP_R"):
+        pivot_obj = bpy.data.objects.get(
+            performer_utils.resolve(pivot_short, suffix))
+        if pivot_obj is None or not pivot_obj.animation_data:
+            continue
+        animation_utils.clear_animation_preserve_drivers(pivot_obj)
+        print(f"  • 已清理 {pivot_obj.name} 的旧关键帧（保留驱动器）")
+
+
 def get_or_create_fcurve(datablock, data_path, index=0):
     """在 datablock 的动画 action 中查找或创建一条 fcurve（Blender 4.x/5.x 兼容）"""
     return animation_utils.get_or_create_fcurve(datablock, data_path, index)
@@ -94,6 +105,8 @@ def make_animation(animation_file_path: str, suffix: str = ""):
         print(f"无法读取动画文件: {e}")
         return
 
+    _clear_hp_keyframe_animation(suffix)
+
     # 第一步：按物体收集每一帧的数据（保持帧序），并做四元数符号一致性处理
     object_data = {}
     previous_quaternions = {}
@@ -105,6 +118,13 @@ def make_animation(animation_file_path: str, suffix: str = ""):
         hand_infos = frame_data.get("hand_infos", {})
 
         for short_name, transform_data in hand_infos.items():
+            if short_name in ("HP_L", "HP_R"):
+                continue  # HP 只由 ext_elbow 约束链算出，不接收动画曲线
+            is_elbow_channel = short_name in ("left_elbow", "right_elbow")
+            if is_elbow_channel and len(transform_data) != 3:
+                print(f"警告: 肘部通道 {short_name} 只接受 3 个局部位置值，"
+                      f"实际为 {len(transform_data)} 个，已跳过")
+                continue
             obj_name = performer_utils.resolve(short_name, suffix)
             if obj_name not in bpy.data.objects:
                 print(f"警告: 物体 {obj_name} 不存在于场景中")
@@ -558,6 +578,7 @@ def make_animation_from_keyripple(keyripple_file_path: str,
         print(f"  • 清理关键帧时保留 driver 的物体：{', '.join(protected_names)}")
     clear_all_keyframe_preserve_drivers(
         ["addons"], exclude_names=protected_names, suffix=suffix)
+    _clear_hp_keyframe_animation(suffix)
 
     # 生成手部动画
     make_animation(animation_file_path, suffix=suffix)

@@ -1,11 +1,13 @@
 # key_ripple/io.py
 """KeyRipple 乐器模块 —— .avatar 导入导出（迁移自 key_ripple_blender/tools/avatar_io.py）
 
-.avatar 文件结构保持兼容（Rust/Unreal 侧继续消费）。
+.avatar 使用 control_schema_version=2：HP 只在 hand_pivots 输出当前快照，
+肘部在 elbow_recorders 输出六状态局部位置/旋转与相对 controller_root 的位置。
 状态数据存骨骼（key_ripple_state_data），键盘基准点从 Empty 物体读取。
 """
 
 import json
+import math
 import os
 from collections import defaultdict
 
@@ -13,7 +15,96 @@ import bpy  # type: ignore
 
 from ..common import io_utils
 from .config import KeyRipple, KeyType, PositionType
-from .state import set_state_data
+from .state import (
+    set_state_data,
+    clean_legacy_pivots,
+    get_controller_location_in_root,
+)
+
+
+CONTROL_SCHEMA_VERSION = 2
+_ELBOW_RECORDER_SIDES = (
+    ("left_elbow_recorders", "left_elbow"),
+    ("right_elbow_recorders", "right_elbow"),
+)
+_RECORDER_REGIONS = ("low", "middle", "high")
+_RECORDER_COLORS = ("white", "black")
+_HAND_PIVOT_NAMES = ("HP_L", "HP_R")
+
+
+def _require_number_vector(raw_value, expected_length: int, context: str) -> list:
+    """校验并返回有限数值向量；格式不完整直接报出可定位的字段。"""
+    if not isinstance(raw_value, (list, tuple)) or len(raw_value) != expected_length:
+        raise ValueError(
+            f"{context} 必须是 {expected_length} 元数值数组，实际为 {raw_value!r}")
+    cleaned_values = []
+    for component in raw_value:
+        if isinstance(component, bool) or not isinstance(component, (int, float)):
+            raise ValueError(f"{context} 含非数值分量：{component!r}")
+        numeric_component = float(component)
+        if not math.isfinite(numeric_component):
+            raise ValueError(f"{context} 含非有限数：{component!r}")
+        cleaned_values.append(numeric_component)
+    return cleaned_values
+
+
+def validate_avatar_schema_v2(avatar_data: dict) -> None:
+    """严格校验 .avatar 的版本 2 结构；不满足就抛 ValueError。"""
+    schema_version = avatar_data.get("control_schema_version")
+    if schema_version != CONTROL_SCHEMA_VERSION:
+        raise ValueError(
+            "拒绝导入旧格式 .avatar：必须带 control_schema_version=2，"
+            f"实际为 {schema_version!r}；请用新版角色插件重新导出")
+
+    elbow_recorders = avatar_data.get("elbow_recorders")
+    if not isinstance(elbow_recorders, dict):
+        raise ValueError("缺失 elbow_recorders（左右肘各六条参考位）")
+    for section_key, elbow_short in _ELBOW_RECORDER_SIDES:
+        group = elbow_recorders.get(section_key)
+        if not isinstance(group, dict):
+            raise ValueError(f"缺失 elbow_recorders.{section_key}")
+        for region in _RECORDER_REGIONS:
+            for color in _RECORDER_COLORS:
+                recorder_name = f"{region}_{color}_{elbow_short}"
+                context = f"elbow_recorders.{section_key}.{recorder_name}"
+                entry = group.get(recorder_name)
+                if not isinstance(entry, dict):
+                    raise ValueError(f"缺失 {context}")
+                _require_number_vector(entry.get("location"), 3, f"{context}.location")
+                _require_number_vector(
+                    entry.get("rotation_quaternion"), 4,
+                    f"{context}.rotation_quaternion")
+                if entry.get("rotation_mode") != "QUATERNION":
+                    raise ValueError(f"{context}.rotation_mode 必须是 QUATERNION")
+                _require_number_vector(
+                    entry.get("location_in_controller_root"), 3,
+                    f"{context}.location_in_controller_root")
+
+    hand_pivots = avatar_data.get("hand_pivots")
+    if not isinstance(hand_pivots, dict):
+        raise ValueError("缺失 hand_pivots（HP_L / HP_R 当前快照）")
+    for pivot_name in _HAND_PIVOT_NAMES:
+        pivot_entry = hand_pivots.get(pivot_name)
+        if not isinstance(pivot_entry, dict):
+            raise ValueError(f"缺失 hand_pivots.{pivot_name}")
+        _require_number_vector(
+            pivot_entry.get("location"), 3,
+            f"hand_pivots.{pivot_name}.location")
+        _require_number_vector(
+            pivot_entry.get("location_in_controller_root"), 3,
+            f"hand_pivots.{pivot_name}.location_in_controller_root")
+
+    hand_recorders = avatar_data.get("hand_recorders")
+    if not isinstance(hand_recorders, dict):
+        raise ValueError("缺失 hand_recorders")
+    for section_key in ("left_hand_recorders", "right_hand_recorders"):
+        recorders = hand_recorders.get(section_key)
+        if not isinstance(recorders, dict):
+            raise ValueError(f"缺失 hand_recorders.{section_key}")
+        for recorder_name in recorders:
+            if "_HP_" in recorder_name:
+                raise ValueError(
+                    f"hand_recorders.{section_key} 不应再含 HP 记录 {recorder_name}")
 
 
 def _old_pole_short(key_ripple: KeyRipple, pole_short: str) -> str | None:
@@ -51,7 +142,7 @@ def export_avatar(
     skeleton,
     for_unreal: bool = False,
 ) -> None:
-    """导出 .avatar 文件（与旧版格式完全兼容）。
+    """导出 control_schema_version=2 的 .avatar 文件。
 
     for_unreal=True 时坐标转换为 Unreal 空间，is_unreal 字段随之置 True。
     """
@@ -65,6 +156,8 @@ def export_avatar(
         return defaultdict(nested_dict)
 
     result = nested_dict()
+    result["control_schema_version"] = CONTROL_SCHEMA_VERSION
+    clean_legacy_pivots(skeleton)
 
     # ── 配置参数 ──────────────────────────────────────────────
     result["config"]["one_hand_finger_number"] = key_ripple.one_hand_finger_number
@@ -97,6 +190,12 @@ def export_avatar(
                 side = "left_hand_recorders" if ctrl_name.endswith(
                     "_L") else "right_hand_recorders"
                 return ("hand_recorders", side)
+        # 肘部控制器
+        for elbow_short in key_ripple.elbow_controllers.values():
+            if ctrl_name == elbow_short:
+                side = "left_elbow_recorders" if elbow_short.startswith(
+                    "left_") else "right_elbow_recorders"
+                return ("elbow_recorders", side)
         # Head_Control
         if ctrl_name == "Head_Control":
             return ("target_points_recorders", "head_position_recorders")
@@ -118,11 +217,45 @@ def export_avatar(
                 "rotation_mode": "QUATERNION",
                 "rotation_quaternion": _rot(ctrl_data.get("rotation", [1, 0, 0, 0])),
             }
+            if top_key == "elbow_recorders":
+                root_location = ctrl_data.get("location_in_controller_root")
+                if not isinstance(root_location, (list, tuple)) or len(root_location) != 3:
+                    raise ValueError(
+                        f"{recorder_name} 缺少 location_in_controller_root，"
+                        "请先迁移六状态肘部记录")
+                entry["location_in_controller_root"] = _pos(list(root_location))
             # 特殊处理旧版 Head_Control 嵌套结构
             if top_key == "target_points_recorders":
                 result[top_key]["head_position_recorders"][recorder_name] = entry
             else:
                 result[top_key][sub_key][recorder_name] = entry
+
+    missing_elbow_recorders = []
+    for section_key, elbow_short in _ELBOW_RECORDER_SIDES:
+        section = result.get("elbow_recorders", {}).get(section_key, {})
+        for region in _RECORDER_REGIONS:
+            for color in _RECORDER_COLORS:
+                recorder_name = f"{region}_{color}_{elbow_short}"
+                if recorder_name not in section:
+                    missing_elbow_recorders.append(f"{section_key}.{recorder_name}")
+    if missing_elbow_recorders:
+        raise ValueError(
+            "导出失败：肘部六状态记录不完整，缺少 "
+            + "、".join(missing_elbow_recorders))
+
+    # ── HP 当前快照（只作为 import/export 的当前位置，不按六个状态存） ──
+    hand_pivots = {}
+    for pivot_short in key_ripple.hand_pivots.values():
+        pivot_obj = key_ripple.obj(pivot_short)
+        if pivot_obj is None:
+            raise ValueError(
+                f"导出失败：找不到枢轴控制器 {key_ripple.obj_name(pivot_short)}")
+        root_location = get_controller_location_in_root(key_ripple, pivot_obj)
+        hand_pivots[pivot_short] = {
+            "location": _pos(list(pivot_obj.location)),
+            "location_in_controller_root": _pos(list(root_location)),
+        }
+    result["hand_pivots"] = hand_pivots
 
     # ── 键盘基准点 ──────────────────────────────────────────
     for position_key, obj_name in key_ripple.key_board_positions.items():
@@ -195,8 +328,13 @@ def import_avatar(
         with open(file_path, "r", encoding="utf-8") as f:
             data = json.load(f)
         print(f"成功读取 .avatar 文件: {file_path}")
+        try:
+            validate_avatar_schema_v2(data)
+        except ValueError as schema_error:
+            print(f"错误: {schema_error}")
+            return False
 
-        # ── 解析旧版 recorder 格式，按 (key_type, position_type) 分组 ──
+        # ── 解析 recorder 格式，按 (key_type, position_type) 分组 ──
         def parse_recorder_name(name):
             parts = name.split("_")
             if len(parts) < 3:
@@ -233,6 +371,24 @@ def import_avatar(
                 entry = {
                     "location": rec_info.get("location", [0, 0, 0]),
                     "rotation": rec_info.get("rotation_quaternion", [1, 0, 0, 0]),
+                }
+                grouped[(key_type, pos_type)][ctrl_name] = entry
+
+        # 肘部记录器（局部位置/旋转 + 相对 controller_root 的位置）
+        elbow_recorders = data.get("elbow_recorders", {})
+        for side_key in ("left_elbow_recorders", "right_elbow_recorders"):
+            recorders = elbow_recorders.get(side_key, {})
+            for rec_name, rec_info in recorders.items():
+                parsed = parse_recorder_name(rec_name)
+                if parsed is None:
+                    continue
+                pos_type, key_type, ctrl_name = parsed
+                entry = {
+                    "location": list(rec_info.get("location", [0, 0, 0])),
+                    "rotation": list(
+                        rec_info.get("rotation_quaternion", [1, 0, 0, 0])),
+                    "location_in_controller_root": list(
+                        rec_info.get("location_in_controller_root", [0, 0, 0])),
                 }
                 grouped[(key_type, pos_type)][ctrl_name] = entry
 
@@ -289,6 +445,18 @@ def import_avatar(
             if loc:
                 obj.location = loc
                 print(f"  ✓ 设置 {obj.name} 位置: {loc}")
+
+        # ── hand_pivots：HP_L / HP_R 当前快照（只用局部 location 还原） ──
+        hand_pivots = data.get("hand_pivots", {})
+        for pivot_short in _HAND_PIVOT_NAMES:
+            pivot_obj = key_ripple.obj(pivot_short)
+            if pivot_obj is None:
+                print(f"  • 枢轴控件 {key_ripple.obj_name(pivot_short)} 不存在，跳过")
+                continue
+            pivot_location = hand_pivots[pivot_short].get("location")
+            if isinstance(pivot_location, (list, tuple)) and len(pivot_location) == 3:
+                pivot_obj.location = tuple(float(value) for value in pivot_location)
+                print(f"  ✓ 设置 {pivot_obj.name} 当前快照位置: {list(pivot_location)}")
 
         # ── foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置） ──
         foot_data = data.get("foot_controller", {})

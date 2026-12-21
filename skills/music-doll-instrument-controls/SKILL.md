@@ -5,6 +5,11 @@ description: 给已经用 music-doll-rig 改造过的演奏者安装 MusicDoll �
 
 # MusicDoll 乐器控件安装
 
+> **钢琴（KeyRipple）当前版**：2026-12 起新增 `pelvis` / 左右 `elbow` / 左右 `ext_elbow` 控件链，
+> 六状态与 `.avatar` 升到 `control_schema_version=2`。给新演奏者装钢琴控件前先读
+> [references/keyripple-elbow-controls.md](../music-doll-assemble-in-unreal/references/keyripple-elbow-controls.md)；
+> 本页下方关于 HP 和旧控件清单的段落只作通用参考。
+
 ## 这套东西解决什么
 
 `music-doll-rig` 改造完骨架后，会在人物手上、脚上留一套**临时 test 控件**

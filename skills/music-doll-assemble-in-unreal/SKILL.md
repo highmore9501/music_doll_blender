@@ -123,7 +123,9 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
   「只偏一侧」就是这个味道。
 - 别跨乐器借身体图表：钢琴图表没有腿 IK，坐着弹的古筝抄过去腿就一直是站着。
 - 乐器专属差异（钢琴 / 提琴）看 [references/keyripple.md](references/keyripple.md)、
-  [references/stringflow.md](references/stringflow.md)；新增乐器也放 `references/`，不往主文件里塞。
+  [references/stringflow.md](references/stringflow.md)；**当前版钢琴先读**
+  [references/keyripple-elbow-controls.md](references/keyripple-elbow-controls.md)
+  （pelvis / elbow / ext_elbow、schema v2）；新增乐器也放 `references/`，不往主文件里塞。
 
 ### 3.1 人物自己带的约束也要一起搬
 
@@ -238,4 +240,6 @@ rig.execute("Construction"); rig.execute("Forwards Solve")
 - [references/troubleshooting.md](references/troubleshooting.md)：验收清单、姿态对账实测表、53 条踩坑。
 - [references/keyripple.md](references/keyripple.md) / [references/stringflow.md](references/stringflow.md)：
   钢琴 / 提琴专属流程。
+- [references/keyripple-elbow-controls.md](references/keyripple-elbow-controls.md)：当前版钢琴的
+  pelvis / left_elbow / right_elbow / ext_elbow 控件链、六状态与 `.avatar` v2、UE 图表接线和坑。
 - 导出那半边：`music-doll-export-to-fbx`；Blender 里的控件安装：`music-doll-instrument-controls`。

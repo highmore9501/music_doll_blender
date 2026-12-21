@@ -6,10 +6,32 @@
 from enum import Enum
 
 import bpy  # type: ignore
+from mathutils import Matrix  # type: ignore
 
 from ..common import performer_utils
 from ..common import object_utils
 from ..common import ext_utils
+
+
+def get_effective_world_matrix(obj):
+    """读取对象的语义世界矩阵（不改变对象状态）。
+
+    隐藏对象的 ``matrix_world`` 可能不参与依赖图更新而停在零矩阵。没有约束的控件
+    （HP_L/R、左右 elbow）可以从父级世界矩阵、父级逆矩阵与本地矩阵拼出同一世界变换；
+    可见对象仍直接使用 Blender 求值后的 ``matrix_world``。
+    """
+    if obj is None:
+        return None
+    hidden_by_eye = False
+    try:
+        hidden_by_eye = bool(obj.hide_get())
+    except RuntimeError:
+        hidden_by_eye = False
+    if not bool(getattr(obj, "hide_viewport", False)) and not hidden_by_eye:
+        return obj.matrix_world.copy()
+    if obj.parent is not None:
+        return obj.parent.matrix_world @ obj.matrix_parent_inverse @ obj.matrix_basis
+    return obj.matrix_basis.copy()
 
 
 class HandType(Enum):
@@ -37,7 +59,9 @@ class KeyRipple:
                  rightest_position: int, min_key: int, max_key: int,
                  hand_range: int, performer_suffix: str = "",
                  target_skeleton=None, target_instrument=None,
-                 performer_name=None):
+                 performer_name=None, upper_body_bone_name: str = "",
+                 left_elbow_bone_name: str = "",
+                 right_elbow_bone_name: str = ""):
         # 键盘的基本设置
         self.one_hand_finger_number = one_hand_finger_number
         self.leftest_position = leftest_position
@@ -57,6 +81,10 @@ class KeyRipple:
         self.performer_name: str = performer_name or (
             performer_suffix if performer_suffix else "Performer")
         self.instruments_name: str = "key_ripple"
+        # 三个骨骼名只是初始化脚本一次性的定位参数，不进入面板属性或 key_ripple_config。
+        self.upper_body_bone_name: str = (upper_body_bone_name or "").strip()
+        self.left_elbow_bone_name: str = (left_elbow_bone_name or "").strip()
+        self.right_elbow_bone_name: str = (right_elbow_bone_name or "").strip()
 
         # 手指控制器信息
         self.finger_controllers = {}
@@ -65,12 +93,24 @@ class KeyRipple:
         for finger_number in range(one_hand_finger_number, 2*one_hand_finger_number):
             self.finger_controllers[finger_number] = f"{finger_number}_R"
 
-        # 手掌控制器信息
+        # 手掌控制器信息（H 参与状态录制/动画；HP 只保留为 export 当前快照）
         self.hand_controllers = {
             "left_hand_controller": "H_L",
-            "left_hand_pivot_controller": "HP_L",
             "right_hand_controller": "H_R",
+        }
+        self.hand_pivots = {
+            "left_hand_pivot_controller": "HP_L",
             "right_hand_pivot_controller": "HP_R",
+        }
+        # 肘部与骨盆控制器
+        self.pelvis_controller = "pelvis"
+        self.elbow_controllers = {
+            "left_elbow_controller": "left_elbow",
+            "right_elbow_controller": "right_elbow",
+        }
+        self.ext_elbow_controllers = {
+            "left_ext_elbow_controller": "ext_left_elbow",
+            "right_ext_elbow_controller": "ext_right_elbow",
         }
 
         # 脚部控制器信息
@@ -133,6 +173,275 @@ class KeyRipple:
         """将对象移动到指定集合"""
         object_utils.move_object_to_collection(obj, collection)
 
+    def _resolve_elbow_skeleton(self):
+        """取本次建立 pelvis / elbow 控制链所用的主骨架；找不到时返回 None。"""
+        skeleton = self.target_skeleton
+        if skeleton is None and self.suffix:
+            performer = self._get_performer_collection()
+            if performer is not None:
+                skeleton = performer.target_skeleton
+        return skeleton if skeleton is not None and skeleton.type == "ARMATURE" else None
+
+    @staticmethod
+    def _pelvis_constraint_bone_name(pelvis_obj, skeleton):
+        """读取现有 pelvis 约束指向的上半身骨，供重复 Setup 时沿用。"""
+        if pelvis_obj is None or skeleton is None:
+            return ""
+        for constraint in pelvis_obj.constraints:
+            if constraint.type not in {"COPY_LOCATION", "COPY_ROTATION"}:
+                continue
+            if constraint.target != skeleton:
+                continue
+            bone_name = constraint.subtarget or ""
+            if bone_name and skeleton.data.bones.get(bone_name) is not None:
+                return bone_name
+        return ""
+
+    def _bone_name_in_skeleton(self, skeleton, bone_name):
+        """骨名在给定骨架上存在时返回原名，否则返回空串。"""
+        if skeleton is None or not bone_name:
+            return ""
+        return bone_name if skeleton.data.bones.get(bone_name) is not None else ""
+
+    def _reparent_preserve_world(self, obj, parent_obj):
+        """把对象改挂到新父级，同时保持其世界变换。"""
+        if obj is None or parent_obj is None:
+            return False
+        bpy.context.view_layer.update()
+        world_matrix = get_effective_world_matrix(obj)
+        if obj.parent != parent_obj or obj.parent_type != "OBJECT" or obj.parent_bone:
+            obj.parent = parent_obj
+            obj.parent_type = "OBJECT"
+            obj.parent_bone = ""
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+        obj.matrix_basis = parent_obj.matrix_world.inverted() @ world_matrix
+        bpy.context.view_layer.update()
+        return True
+
+    def _configure_pelvis_constraints(self, pelvis_obj, skeleton, upper_body_bone_name):
+        """重建 pelvis 的上半身跟随约束（世界空间复制位置与旋转）。"""
+        for constraint in list(pelvis_obj.constraints):
+            if constraint.type in {"COPY_LOCATION", "COPY_ROTATION"}:
+                pelvis_obj.constraints.remove(constraint)
+
+        copy_location = pelvis_obj.constraints.new("COPY_LOCATION")
+        copy_location.name = "Copy Location"
+        copy_location.target = skeleton
+        copy_location.subtarget = upper_body_bone_name
+        copy_location.target_space = "WORLD"
+        copy_location.owner_space = "WORLD"
+        copy_location.influence = 1.0
+        copy_location.use_offset = False
+        copy_location.use_x = True
+        copy_location.use_y = True
+        copy_location.use_z = True
+        copy_location.head_tail = 0.0
+
+        copy_rotation = pelvis_obj.constraints.new("COPY_ROTATION")
+        copy_rotation.name = "Copy Rotation"
+        copy_rotation.target = skeleton
+        copy_rotation.subtarget = upper_body_bone_name
+        copy_rotation.target_space = "WORLD"
+        copy_rotation.owner_space = "WORLD"
+        copy_rotation.influence = 1.0
+        copy_rotation.use_offset = False
+        copy_rotation.use_x = True
+        copy_rotation.use_y = True
+        copy_rotation.use_z = True
+        copy_rotation.mix_mode = "REPLACE"
+
+    def _configure_elbow_ext(self, ext_obj, elbow_obj, finger_obj):
+        """给 ext_elbow 重装位置驱动、半权重 Copy Location 与指向中指的 Damped Track。"""
+        if ext_obj.animation_data and ext_obj.animation_data.drivers:
+            for axis_index in range(3):
+                existing_driver = ext_obj.animation_data.drivers.find(
+                    "location", index=axis_index)
+                if existing_driver is not None:
+                    ext_obj.animation_data.drivers.remove(existing_driver)
+
+        for axis_index, axis_char in enumerate(("X", "Y", "Z")):
+            driver = ext_obj.driver_add("location", axis_index).driver
+            driver.type = "SCRIPTED"
+            elbow_variable = driver.variables.new()
+            elbow_variable.name = "elbow"
+            elbow_variable.type = "TRANSFORMS"
+            elbow_target = elbow_variable.targets[0]
+            elbow_target.id = elbow_obj
+            elbow_target.data_path = ""
+            elbow_target.bone_target = ""
+            elbow_target.transform_type = f"LOC_{axis_char}"
+            elbow_target.transform_space = "LOCAL_SPACE"
+            driver.expression = "elbow"
+
+        for constraint in list(ext_obj.constraints):
+            ext_obj.constraints.remove(constraint)
+
+        copy_location = ext_obj.constraints.new("COPY_LOCATION")
+        copy_location.name = "Copy Location"
+        copy_location.target = finger_obj
+        copy_location.subtarget = ""
+        copy_location.target_space = "WORLD"
+        copy_location.owner_space = "WORLD"
+        copy_location.influence = 0.5
+        copy_location.use_offset = False
+        copy_location.use_x = True
+        copy_location.use_y = True
+        copy_location.use_z = True
+        copy_location.head_tail = 0.0
+
+        damped_track = ext_obj.constraints.new("DAMPED_TRACK")
+        damped_track.name = "Damped Track"
+        damped_track.target = finger_obj
+        damped_track.subtarget = ""
+        damped_track.target_space = "WORLD"
+        damped_track.owner_space = "WORLD"
+        damped_track.influence = 1.0
+        damped_track.track_axis = "TRACK_X"
+
+    def add_elbow_controls(self, reset_elbows_to_bones: bool = False) -> bool:
+        """创建或修正 pelvis、左右 elbow、ext_elbow，并把 HP 无损改挂到 ext_elbow 下。
+
+        可单独调用（只改动本条控制链，不重建手指驱动或整理其它物体）。
+        reset_elbows_to_bones=True 时把左右 elbow 摆到各自肘骨头的当前位置，
+        供首次迁移初始化使用；重复 Setup 默认不覆盖已经摆好的肘部。
+        未提供骨名时仍建立 pelvis / ext_elbow 的约束（目标留空，或沿用已有有效目标）。
+        """
+        bpy.context.view_layer.update()
+
+        hp_objects = {}
+        hp_world_before = {}
+        for pivot_short in self.hand_pivots.values():
+            pivot_obj = self.obj(pivot_short)
+            if pivot_obj is None:
+                print(f"[ERROR] 枢轴控制器 {self.obj_name(pivot_short)} 不存在，"
+                      "无法迁移到 ext_elbow")
+                return False
+            hp_objects[pivot_short] = pivot_obj
+            hp_world_before[pivot_short] = get_effective_world_matrix(pivot_obj)
+
+        skeleton = self._resolve_elbow_skeleton()
+        existing_pelvis = self.obj(self.pelvis_controller)
+        upper_body_bone_name = (
+            self.upper_body_bone_name
+            or self._pelvis_constraint_bone_name(existing_pelvis, skeleton))
+        valid_upper_body_bone_name = self._bone_name_in_skeleton(
+            skeleton, upper_body_bone_name)
+        if upper_body_bone_name and not valid_upper_body_bone_name:
+            print(
+                f"[WARN] 上半身骨 {upper_body_bone_name!r} 不在主骨架中；"
+                "pelvis 的 Copy Location / Copy Rotation 先保留空目标")
+        upper_body_bone_name = valid_upper_body_bone_name
+
+        side_specs = (
+            {
+                "elbow_short": self.elbow_controllers["left_elbow_controller"],
+                "ext_short": self.ext_elbow_controllers["left_ext_elbow_controller"],
+                "collection_key": "Left_Hand_Controllers",
+                "bone_name": self.left_elbow_bone_name,
+                "finger_short": self.finger_controllers.get(2),
+                "pivot_short": self.hand_pivots["left_hand_pivot_controller"],
+            },
+            {
+                "elbow_short": self.elbow_controllers["right_elbow_controller"],
+                "ext_short": self.ext_elbow_controllers["right_ext_elbow_controller"],
+                "collection_key": "Right_Hand_Controllers",
+                "bone_name": self.right_elbow_bone_name,
+                "finger_short": self.finger_controllers.get(
+                    self.one_hand_finger_number + 2),
+                "pivot_short": self.hand_pivots["right_hand_pivot_controller"],
+            },
+        )
+        for side_spec in side_specs:
+            finger_short = side_spec["finger_short"]
+            finger_obj = self.obj(finger_short) if finger_short else None
+            if finger_obj is None:
+                print(
+                    f"[WARN] 找不到同手中指控制器 {self.obj_name(finger_short or '')}；"
+                    "ext_elbow 的 Copy Location / Damped Track 先保留空目标")
+            side_spec["finger_obj"] = finger_obj
+
+        main_collection = self._get_addons_collection()
+        if main_collection is None:
+            print("[ERROR] 未找到 addons 目录，请先新建角色（初始化角色）。")
+            return False
+        controllers_collection = self.get_or_create_collection(
+            "Controllers", main_collection)
+        controller_root = self.obj("controller_root")
+        if controller_root is None:
+            print(f"[ERROR] 找不到控制器根 {self.obj_name('controller_root')}")
+            return False
+
+        pelvis_obj = self.create_or_update_object(
+            self.obj_name(self.pelvis_controller), "sphere", controllers_collection)
+        pelvis_obj.parent = controller_root
+        pelvis_obj.parent_type = "OBJECT"
+        pelvis_obj.parent_bone = ""
+        pelvis_obj.matrix_parent_inverse = Matrix.Identity(4)
+        pelvis_obj.matrix_basis = Matrix.Identity(4)
+        self._configure_pelvis_constraints(
+            pelvis_obj, skeleton, upper_body_bone_name)
+        bpy.context.view_layer.update()
+
+        ext_by_pivot = {}
+        for side_spec in side_specs:
+            hand_collection = self.get_or_create_collection(
+                side_spec["collection_key"], controllers_collection)
+            elbow_full_name = self.obj_name(side_spec["elbow_short"])
+            elbow_was_missing = elbow_full_name not in bpy.data.objects
+            elbow_obj = self.create_or_update_object(
+                elbow_full_name, "sphere", hand_collection)
+            if elbow_was_missing or reset_elbows_to_bones:
+                bone_name = self._bone_name_in_skeleton(skeleton, side_spec["bone_name"])
+                if bone_name:
+                    bone_head_world = (
+                        skeleton.matrix_world
+                        @ skeleton.pose.bones[bone_name].head)
+                    elbow_obj.parent = pelvis_obj
+                    elbow_obj.parent_type = "OBJECT"
+                    elbow_obj.parent_bone = ""
+                    elbow_obj.matrix_parent_inverse = Matrix.Identity(4)
+                    elbow_obj.rotation_mode = "QUATERNION"
+                    local_bone_head = (
+                        pelvis_obj.matrix_world.inverted() @ bone_head_world)
+                    # 肘部没有独立旋转自由度：局部位置放到骨头，局部旋转固定为单位四元数，
+                    # 让世界朝向跟随上半身（pelvis）。
+                    elbow_obj.matrix_basis = Matrix.Translation(local_bone_head)
+                else:
+                    if reset_elbows_to_bones:
+                        print(
+                            f"[WARN] 未找到 {elbow_full_name} 对应的肘骨；沿用其当前位置")
+                    self._reparent_preserve_world(elbow_obj, pelvis_obj)
+            else:
+                self._reparent_preserve_world(elbow_obj, pelvis_obj)
+
+            ext_obj = self.create_or_update_object(
+                self.obj_name(side_spec["ext_short"]), "sphere",
+                hand_collection, rotation_mode="QUATERNION", scale=0.7)
+            ext_obj.parent = pelvis_obj
+            ext_obj.parent_type = "OBJECT"
+            ext_obj.parent_bone = ""
+            ext_obj.matrix_parent_inverse = Matrix.Identity(4)
+            ext_obj.matrix_basis = Matrix.Identity(4)
+            self._configure_elbow_ext(
+                ext_obj, elbow_obj, side_spec["finger_obj"])
+            ext_by_pivot[side_spec["pivot_short"]] = ext_obj
+
+        bpy.context.view_layer.update()
+        for pivot_short, pivot_obj in hp_objects.items():
+            ext_obj = ext_by_pivot[pivot_short]
+            pivot_obj.parent = ext_obj
+            pivot_obj.parent_type = "OBJECT"
+            pivot_obj.parent_bone = ""
+            pivot_obj.matrix_parent_inverse = Matrix.Identity(4)
+            pivot_obj.matrix_basis = (
+                ext_obj.matrix_world.inverted()
+                @ hp_world_before[pivot_short])
+        bpy.context.view_layer.update()
+
+        print("  ✓ pelvis / left_elbow / right_elbow / ext_elbow 已校验；"
+              "HP_L、HP_R 已挂到对应 ext_elbow 并保持世界变换")
+        return True
+
     def add_controllers(self):
         # 确保在对象模式下操作
         if bpy.context.mode != 'OBJECT':
@@ -142,7 +451,7 @@ class KeyRipple:
         main_collection = self._get_addons_collection()
         if main_collection is None:
             print("[ERROR] 未找到 addons 目录，请先新建角色（初始化角色）。")
-            return
+            return False
 
         # 创建控制器集合
         controllers_collection = self.get_or_create_collection(
@@ -179,8 +488,11 @@ class KeyRipple:
                 self.create_or_update_object(
                     ext_name, "sphere", right_hand_controller_collection, scale=0.7)
 
-        # 创建手掌控制器（球形空物体）
-        for hand_controller_name, controller_name in self.hand_controllers.items():
+        # 创建手掌控制器与极点控件（球形空物体）
+        palm_and_pivot_names = (
+            list(self.hand_controllers.values()) + list(self.hand_pivots.values())
+        )
+        for controller_name in palm_and_pivot_names:
             if controller_name.endswith("_L"):
                 collection = left_hand_controller_collection
             else:
@@ -213,10 +525,9 @@ class KeyRipple:
             if ext_obj:
                 ext_obj.parent = palm_obj
 
-        # 手掌/枢轴 → controller_root（其它控件最低以 controller_root 为父级；
-        # 钢琴固定不动，无需 controller_root_offset）
+        # 手掌 → controller_root；HP/elbow/ext_elbow 由 add_elbow_controls 统一建链
         controller_root = self.obj("controller_root")
-        for name in ["HP_L", "H_L", "HP_R", "H_R"]:
+        for name in ["H_L", "H_R"]:
             self._set_parent(name, controller_root)
         for name in ["F_L", "FP_L", "F_R", "FP_R"]:
             self._set_parent(name, controller_root)
@@ -250,6 +561,8 @@ class KeyRipple:
             self.add_mid_hand_driver(mid_hand)
             if look_at is not None:
                 self.set_look_at_parent(look_at, mid_hand)
+
+        return self.add_elbow_controls()
 
     def _set_parent(self, child_name, parent_obj):
         """将子控制器挂到指定父对象下（Blender 自动保持世界位置不变）"""
@@ -410,7 +723,8 @@ class KeyRipple:
                 self.pre_obj_names.append(obj.name)
 
         # 添加控制器和记录器
-        self.add_controllers()
+        if not self.add_controllers():
+            return False
         self.add_finger_pole_targets()
         self.add_ext_drivers()
 
@@ -511,6 +825,13 @@ class KeyRipple:
             expected_objects.add(self.obj_name(controller_name))
         for controller_name in self.hand_controllers.values():
             expected_objects.add(self.obj_name(controller_name))
+        for controller_name in self.hand_pivots.values():
+            expected_objects.add(self.obj_name(controller_name))
+        for controller_name in self.elbow_controllers.values():
+            expected_objects.add(self.obj_name(controller_name))
+        for controller_name in self.ext_elbow_controllers.values():
+            expected_objects.add(self.obj_name(controller_name))
+        expected_objects.add(self.obj_name(self.pelvis_controller))
         for obj_name in self.key_board_positions.values():
             expected_objects.add(self.obj_name(obj_name))
         for obj_name in self.target_points.values():
