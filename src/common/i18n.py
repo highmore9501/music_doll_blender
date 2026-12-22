@@ -972,9 +972,9 @@ _DICT: dict[str, dict[str, str]] = {
     "① 物体模式：选中「起点」和「终点」两个对象（且仅这两个）": {
         "zh": "① 物体模式：选中「起点」和「终点」两个对象（且仅这两个）",
         "en": "① Object Mode: Select 'Start' and 'End' objects (and only these two)"},
-    "② 设置下方「弦序号」与「振幅」": {
-        "zh": "② 设置下方「弦序号」与「振幅」",
-        "en": "② Set 'String Index' and 'Amplitude' below"},
+    "② 设置下方「弦序号」、「振幅」与推拉方向": {
+        "zh": "② 设置下方「弦序号」、「振幅」与推拉方向",
+        "en": "② Set 'String Index', 'Amplitude' and push/pull direction below"},
     "③ 点击下方按钮，生成弦并创建 0~20 品 shape key": {
         "zh": "③ 点击下方按钮，生成弦并创建 0~20 品 shape key",
         "en": "③ Click the button below to generate strings and create fret 0~20 shape keys"},
@@ -1043,6 +1043,31 @@ _DICT: dict[str, dict[str, str]] = {
     # ═══════════════════════════════════════════════════════════
     "生成弦（shape key）": {"zh": "生成弦（shape key）", "en": "Create String (shape key)"},
     "已成功创建弦 %s": {"zh": "已成功创建弦 %s", "en": "String %s created successfully"},
+    "补充推拉弦 shape key": {"zh": "补充推拉弦 shape key", "en": "Add Bend Shape Keys"},
+    "选中已有弦振动 shape key 的网格后执行；可一次处理网格里的多根弦": {
+        "zh": "选中已有弦振动 shape key 的网格后执行；可一次处理网格里的多根弦",
+        "en": "Select a mesh that already has string vibration shape keys; multiple strings in the mesh are processed at once"},
+    "12 品处取相邻弦的间距作为参考推拉距离，1 品为零并向高把位递减": {
+        "zh": "12 品处取相邻弦的间距作为参考推拉距离，1 品为零并向高把位递减",
+        "en": "Use adjacent-string spacing at fret 12 as the reference bend distance; it is zero at fret 1 and decreases toward higher frets"},
+    "生成 s{弦号}fret{品号}bend，可与已有振动 shape key 同时叠加": {
+        "zh": "生成 s{弦号}fret{品号}bend，可与已有振动 shape key 同时叠加",
+        "en": "Creates s{string}fret{fret}bend, which can be layered with existing vibration shape keys"},
+    "推拉时品丝两侧的弦段一起变形，琴桥和琴头两端固定": {
+        "zh": "推拉时品丝两侧的弦段一起变形，琴桥和琴头两端固定",
+        "en": "Both string segments around the fret deform together, with the bridge and nut ends fixed"},
+    "推弦（勾选为推，不勾选为拉）": {
+        "zh": "推弦（勾选为推，不勾选为拉）",
+        "en": "Push String (checked = push, unchecked = pull)"},
+    "勾选：朝低音弦一侧推；不勾选：朝高音弦一侧拉": {
+        "zh": "勾选：朝低音弦一侧推；不勾选：朝高音弦一侧拉",
+        "en": "Checked: push toward the lower-pitched strings; unchecked: pull toward the higher-pitched strings"},
+    "勾选：朝低音弦一侧推；不勾选：朝高音弦一侧拉。只影响推拉弦 shape key，不影响振动方向。": {
+        "zh": "勾选：朝低音弦一侧推；不勾选：朝高音弦一侧拉。只影响推拉弦 shape key，不影响振动方向。",
+        "en": "Checked: push toward the lower-pitched strings; unchecked: pull toward the higher-pitched strings. Affects bend shape keys only, not vibration directions."},
+    "已补充推拉弦 shape key：%d 根弦，新增 %d 个，更新 %d 个": {
+        "zh": "已补充推拉弦 shape key：%d 根弦，新增 %d 个，更新 %d 个",
+        "en": "Added bend shape keys: %d strings, %d new, %d updated"},
 
     # ═══════════════════════════════════════════════════════════
     # 通用报告消息

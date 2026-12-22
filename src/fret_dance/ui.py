@@ -1048,6 +1048,12 @@ def register():
         step=0.01
     )
 
+    bpy.types.Scene.fret_dance_bend_is_push = bpy.props.BoolProperty(
+        name=T("推弦（勾选为推，不勾选为拉）"),
+        description=T("勾选：朝低音弦一侧推；不勾选：朝高音弦一侧拉。只影响推拉弦 shape key，不影响振动方向。"),
+        default=True
+    )
+
     bpy.types.Scene.fret_dance_target_mesh = PointerProperty(
         name=T("目标Mesh"),
         description=T("存储控制器状态数据的目标角色 Mesh（旧字段，兼容保留）"),
@@ -1149,3 +1155,4 @@ def unregister():
     del bpy.types.Scene.fret_dance_animation_file
     del bpy.types.Scene.fret_dance_string_number
     del bpy.types.Scene.fret_dance_string_amplitude
+    del bpy.types.Scene.fret_dance_bend_is_push
