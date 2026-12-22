@@ -347,6 +347,21 @@ class StringFlowConfig:
 
         print("  ✓ 手指 ext 控制器驱动设置完成")
 
+    def get_finger_controller_shorts(self) -> list:
+        """所有手指控制器短名（左右数字手指 + 两个拇指）"""
+        names = []
+        for hand in ["L", "R"]:
+            for finger_number in range(1, self.one_hand_finger_number + 1):
+                names.append(f"{finger_number}_{hand}")
+            names.append(f"T_{hand}")
+        return names
+
+    def add_head_recorders(self) -> None:
+        """为左右手所有手指建立/更新挂在手掌 H_* 下的大关节记录器 head_*（幂等）。"""
+        print("\n添加手指大关节 head_* 记录器...")
+        ext_utils.add_finger_head_recorders(
+            self, self.get_finger_controller_shorts())
+
     def get_ext_controller_names(self) -> list:
         """生成所有 ext 辅助控件名称（与手指同级）"""
         names = []
@@ -603,6 +618,7 @@ class StringFlowConfig:
         # 添加控制器、驱动与物理位置标记
         self.add_controllers()
         self.add_ext_drivers()
+        self.add_head_recorders()
         self.add_recorders()
 
         # 演奏者根 <缩写>_<名称>（挂接骨骼 / controller_root；乐器不挂根）

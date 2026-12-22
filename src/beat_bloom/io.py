@@ -14,6 +14,7 @@ import json
 import bpy  # type: ignore
 
 from ..common import io_utils
+from ..common import ext_utils
 from ..common import performer_utils
 from .config import BeatBloomConfig
 from .state import (
@@ -236,6 +237,14 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
     export_data["pole_controller"] = pole_controllers
     print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
 
+    # head_controller：手指大关节记录器（挂在手掌 H_* 下，局部位置）
+    finger_shorts = [finger_short for hand in ("L", "R")
+                     for finger_short in cfg.finger_shorts_for_hand(hand)]
+    head_controllers = ext_utils.head_controller_entries(
+        cfg, finger_shorts, _pos)
+    export_data["head_controller"] = head_controllers
+    print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
+
     # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置），只用于摆姿势
     foot_controllers = {}
     foot_pole_shorts = set(cfg.foot_pole_controllers.values())
@@ -435,6 +444,11 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
         if loc:
             obj.location = loc
             print(f"  ✓ 设置 {obj.name} 位置: {loc}")
+
+    # head_controller → 应用局部位置到对应 head_* 记录器
+    head_data = import_data.get("head_controller", {})
+    head_applied = ext_utils.apply_head_controller_entries(cfg, head_data)
+    print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
 
     # foot_controller → 脚部控件（位置 + 旋转）与脚 pole（位置）
     for foot_short, foot_info in import_data.get("foot_controller", {}).items():

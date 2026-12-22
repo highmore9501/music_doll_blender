@@ -342,6 +342,13 @@ class ZhengConfig:
                 ext_utils.add_ext_driver(self, hand, finger, hand_is_parent=True)
         print("  ✓ 手指 ext 控制器驱动设置完成")
 
+    def add_head_recorders(self) -> None:
+        """为左右手五指建立/更新挂在手掌 H_* 下的大关节记录器 head_*（幂等）。"""
+        print("\n添加手指大关节 head_* 记录器...")
+        finger_shorts = [f"{base}_{hand}" for hand in ("L", "R")
+                         for base in ("T", "I", "M", "R", "P")]
+        ext_utils.add_finger_head_recorders(self, finger_shorts)
+
     # ── 记录器创建 ──────────────────────────────────────────
 
     def add_recorders(self) -> None:
@@ -469,6 +476,7 @@ class ZhengConfig:
         # 添加控制器、驱动与弦位置记录器
         self.add_controllers()
         self.add_ext_drivers()
+        self.add_head_recorders()
         self.add_recorders()
 
         # 演奏者根 <缩写>_<名称>（挂接骨骼 / controller_root；乐器不挂根）

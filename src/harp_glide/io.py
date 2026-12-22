@@ -17,6 +17,7 @@ import bpy  # type: ignore
 
 from ..common import performer_utils as _pu
 from ..common import io_utils
+from ..common import ext_utils
 from ..common import state_io
 
 from .config import STATE_KEY, HarpConfig
@@ -157,6 +158,14 @@ def export_harpist(file_path: str, suffix: str, skeleton, props,
     result["pole_controller"] = pole_controllers
     print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
 
+    # head_controller：手指大关节记录器（挂在手掌 H_* 下，局部位置）
+    harp_config = HarpConfig(performer_suffix=suffix)
+    finger_shorts = harp_config.left_finger_shorts + harp_config.right_finger_shorts
+    head_controllers = ext_utils.head_controller_entries(
+        harp_config, finger_shorts, _pos)
+    result["head_controller"] = head_controllers
+    print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
+
     io_utils.save_json(file_path, result)
     print(f"✓ .harpist 导出完成：{file_path}")
 
@@ -196,6 +205,12 @@ def import_harpist(file_path: str, suffix: str, skeleton, props) -> None:
     for pole_short, pole_info in raw.get("pole_controller", {}).items():
         entry = {"location": pole_info.get("location", [0, 0, 0])}
         _write_obj_transform(_pu.resolve(pole_short, suffix), entry)
+
+    # head_controller → 物理对象（挂在 H_* 下，局部位置）
+    harp_config = HarpConfig(performer_suffix=suffix)
+    head_data = raw.get("head_controller", {})
+    head_applied = ext_utils.apply_head_controller_entries(harp_config, head_data)
+    print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
 
     # PEDAL_POSITION_RECORDERS → 骨骼 JSON
     data["pedal_positions"] = dict(raw.get("PEDAL_POSITION_RECORDERS", {}))

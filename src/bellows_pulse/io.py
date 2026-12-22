@@ -25,6 +25,7 @@ import json
 import os
 
 from ..common import io_utils
+from ..common import ext_utils
 from ..common import i18n
 
 from .config import recorders_for_layout
@@ -341,6 +342,13 @@ def pole_entries(config) -> dict:
     return entries
 
 
+def head_entries(config) -> dict:
+    """手指大关节记录器的局部位置 → `{head_<手指>_<手>: {location}}`"""
+    finger_shorts = [finger_short for hand in ("L", "R")
+                     for finger_short in config.finger_shorts(hand)]
+    return ext_utils.head_controller_entries(config, finger_shorts)
+
+
 def foot_entries(config) -> dict:
     """双脚的当前姿态 → `{短名: {location, rotation_quaternion}}`。
 
@@ -413,6 +421,8 @@ def export_accordion(file_path: str, config, skeleton,
                                  position_to, rotation_to)
     poles = convert_pose_groups({"poles": pole_entries(config)},
                                 position_to, rotation_to).get("poles", {})
+    heads = convert_pose_groups({"heads": head_entries(config)},
+                                position_to, rotation_to).get("heads", {})
     feet = convert_pose_groups({"feet": foot_entries(config)},
                                position_to, rotation_to).get("feet", {})
     _warn_missing_hand_pose(hands)
@@ -429,6 +439,7 @@ def export_accordion(file_path: str, config, skeleton,
         "hands": hands,
         "pivots": pivots,
         "pole_controller": poles,
+        "head_controller": heads,
         "foot_controller": feet,
     }
 
@@ -653,6 +664,10 @@ def import_accordion(file_path: str, config, skeleton) -> dict:
         config, convert_pose_groups(
             {"poles": file_data.get("pole_controller") or {}},
             position_to, rotation_to).get("poles", {}))
+    heads = apply_controllers(
+        config, convert_pose_groups(
+            {"heads": file_data.get("head_controller") or {}},
+            position_to, rotation_to).get("heads", {}))
     feet = apply_controllers(
         config, convert_pose_groups(
             {"feet": file_data.get("foot_controller") or {}},
@@ -661,7 +676,8 @@ def import_accordion(file_path: str, config, skeleton) -> dict:
     print(f"  ✓ 已导入 .accordion ← {file_path}"
           f"（记录器 {recorders['applied']} 个，缺失 {recorders['missing']} 个；"
           f"基准手型 {hands}；枢轴姿态 {pivots}；"
-          f"极向量 {poles['applied']} 个；脚部控件 {feet['applied']} 个）")
+          f"极向量 {poles['applied']} 个；head 记录器 {heads['applied']} 个；"
+          f"脚部控件 {feet['applied']} 个）")
     return {"path": file_path, "settings": settings,
             "recorders": recorders, "hands": hands, "pivots": pivots,
-            "poles": poles, "feet": feet}
+            "poles": poles, "heads": heads, "feet": feet}

@@ -200,6 +200,7 @@ class BeatBloomConfig:
         self.add_finger_ext_and_poles(hand_coll)
         self.add_foot_poles(foot_coll)
         self.add_ext_drivers()
+        self.add_head_recorders()
 
         self._organize_performer_root()
         self._setup_special_constraints()
@@ -352,6 +353,13 @@ class BeatBloomConfig:
             for finger in FINGER_BASES:
                 ext_utils.add_ext_driver(self, hand, finger, hand_is_parent=True)
         print("  ✓ 手指 ext 控制器驱动设置完成")
+
+    def add_head_recorders(self) -> None:
+        """为左右手五指建立/更新挂在手掌 H_* 下的大关节记录器 head_*（幂等）。"""
+        print("\n添加手指大关节 head_* 记录器...")
+        finger_shorts = [finger_short for hand in ("L", "R")
+                         for finger_short in self.finger_shorts_for_hand(hand)]
+        ext_utils.add_finger_head_recorders(self, finger_shorts)
 
     def _organize_performer_root(self) -> None:
         """把 BeatBloom 的 controller_root 挂到音乐人根对象 BB_<suffix> 上。"""

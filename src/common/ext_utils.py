@@ -28,6 +28,8 @@
 
 import bpy  # type: ignore
 
+from . import object_utils
+
 
 #: ext 辅助控件「指向手掌」的 Damped Track 约束名（视口/大纲里便于辨认）
 EXT_TRACK_CONSTRAINT_NAME = "Damped_Track_Palm"
@@ -202,3 +204,172 @@ def clear_ext_driver(config, hand: str, finger: str) -> bool:
             ext_obj.constraints.remove(existing_constraint)
     print(f"  ✓ {ext_short}: 例外不驱动（不挂 driver / 约束）")
     return True
+
+
+# ── 手指大关节记录器 (head_<finger>_<hand>) ─────────────────────
+
+def head_recorder_short(finger_short: str) -> str:
+    """手指短名 → 大关节记录器短名：'T_L' → 'head_T_L'"""
+    return f"head_{finger_short}"
+
+
+def _performer_skeleton(config):
+    """解析演奏者主骨架：优先 config.target_skeleton，其次按 suffix 查登记。"""
+    skeleton = getattr(config, "target_skeleton", None)
+    if skeleton is not None and getattr(skeleton, "type", None) == "ARMATURE":
+        return skeleton
+    suffix = getattr(config, "suffix", "") or getattr(config, "performer_name", "")
+    if not suffix:
+        return None
+    try:
+        from . import performer_utils
+        performer = performer_utils.get_performer(suffix)
+        if performer is not None and performer.target_skeleton is not None:
+            candidate = performer.target_skeleton
+            if candidate.type == "ARMATURE":
+                return candidate
+    except Exception:
+        pass
+    return None
+
+
+def _find_finger_ik_chain(finger_obj, skeleton=None):
+    """找目标为 finger_obj 的手指 IK 约束，返回去重后的 (armature, 链根骨名) 列表。
+
+    链根骨是 IK 约束所在骨沿父级向上走 chain_count - 1 步得到的最高骨；
+    它就是手指的大关节，head 靠近手掌，不随手指弯曲移动。
+    """
+    matches = []
+    for armature in bpy.data.objects:
+        if armature.type != "ARMATURE":
+            continue
+        for pose_bone in armature.pose.bones:
+            for constraint in pose_bone.constraints:
+                if constraint.type != "IK" or constraint.target != finger_obj:
+                    continue
+                chain_count = int(constraint.chain_count)
+                if chain_count < 1:
+                    continue
+                root_bone = pose_bone
+                for _step in range(chain_count - 1):
+                    root_bone = root_bone.parent
+                    if root_bone is None:
+                        break
+                if root_bone is None:
+                    continue
+                candidate = (armature, root_bone.name)
+                if all(candidate[0] != seen[0] or candidate[1] != seen[1]
+                       for seen in matches):
+                    matches.append(candidate)
+    if skeleton is not None:
+        preferred = [item for item in matches if item[0] == skeleton]
+        if preferred:
+            return preferred
+    return matches
+
+
+def _finger_joint_world_position(config, finger_obj):
+    """返回 finger_obj 对应 IK 链根骨 head 的世界坐标；找不到唯一关节时返回 None。"""
+    matches = _find_finger_ik_chain(finger_obj, _performer_skeleton(config))
+    if not matches:
+        print(f"  ! {finger_obj.name}: 未找到目标为该手指控制器的 IK 链，"
+              "无法确定大关节位置（骨架 IK 可能还指向 test 控件）")
+        return None
+    if len(matches) > 1:
+        choices = ", ".join(f"{arm.name}:{bone_name}" for arm, bone_name in matches)
+        print(f"  ! {finger_obj.name}: 找到多条手指 IK 链（{choices}），无法唯一确定大关节")
+        return None
+    armature, root_bone_name = matches[0]
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    evaluated_armature = armature.evaluated_get(depsgraph)
+    root_pose_bone = evaluated_armature.pose.bones.get(root_bone_name)
+    if root_pose_bone is None:
+        print(f"  ! {finger_obj.name}: 骨架 {armature.name} 缺少根骨 {root_bone_name}")
+        return None
+    return evaluated_armature.matrix_world @ root_pose_bone.head
+
+
+def add_finger_head_recorders(config, finger_shorts) -> int:
+    """为 finger_shorts 中的手指建立/更新挂在手掌下的 head_<手指>_<手> 记录器。
+
+    - 记录器挂在同侧手掌控制器 H_<手> 下，局部坐标是手指大关节（IK 链根骨 head）
+      在手掌局部空间里的位置；
+    - 找不到 IK 链（例如还没把骨架 IK 指向实际手指控制器）时只提示，不改动已有记录器；
+    - 幂等：重复调用只重新对齐位置、不重置其他控件；
+    - 返回实际创建/更新成功的数量。
+    """
+    if bpy.context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+
+    success_count = 0
+    for finger_short in finger_shorts:
+        hand = finger_short.rsplit("_", 1)[-1]
+        palm_obj = bpy.data.objects.get(config.obj_name(f"H_{hand}"))
+        if palm_obj is None:
+            print(f"  • 手掌控制器 {config.obj_name(f'H_{hand}')} 不存在，"
+                  f"跳过 {finger_short} 的 head 记录器")
+            continue
+        finger_obj = bpy.data.objects.get(config.obj_name(finger_short))
+        if finger_obj is None:
+            print(f"  • 手指控制器 {config.obj_name(finger_short)} 不存在，"
+                  f"跳过 {finger_short} 的 head 记录器")
+            continue
+        joint_world = _finger_joint_world_position(config, finger_obj)
+        if joint_world is None:
+            continue
+
+        full_name = config.obj_name(head_recorder_short(finger_short))
+        collection = palm_obj.users_collection[0] if palm_obj.users_collection else None
+        head_obj = object_utils.create_or_update_object(
+            full_name, "sphere", collection)
+        if head_obj is None:
+            continue
+        if head_obj.parent != palm_obj:
+            head_obj.parent = palm_obj
+        head_obj.matrix_parent_inverse.identity()
+        head_obj.rotation_mode = "QUATERNION"
+        head_obj.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        head_obj.scale = (1.0, 1.0, 1.0)
+        head_obj.location = palm_obj.matrix_world.inverted() @ joint_world
+        success_count += 1
+
+    bpy.context.view_layer.update()
+    print(f"  ✓ 手指大关节记录器 head_*：{success_count}/{len(finger_shorts)} 个")
+    return success_count
+
+
+def head_controller_entries(owner, finger_shorts, position_to=None) -> dict:
+    """读 head_* 记录器的局部位置 → {head_<手指>_<手>: {location}}。
+
+    owner 需提供 obj_name(short)；position_to 用于 for_unreal 坐标转换。
+    """
+    entries = {}
+    for finger_short in finger_shorts:
+        short = head_recorder_short(finger_short)
+        full_name = owner.obj_name(short)
+        obj = bpy.data.objects.get(full_name)
+        if obj is None:
+            print(f"  • head 记录器 {full_name} 不存在，跳过（请先 Setup 创建）")
+            continue
+        location = [float(value) for value in obj.location]
+        if position_to is not None:
+            location = [float(value) for value in position_to(location)]
+        entries[short] = {"location": location}
+    return entries
+
+
+def apply_head_controller_entries(owner, entries) -> int:
+    """把 {head_<手指>_<手>: {location}} 写回记录器的局部位置，返回写入条目数。"""
+    applied_count = 0
+    for short, info in (entries or {}).items():
+        full_name = owner.obj_name(short)
+        obj = bpy.data.objects.get(full_name)
+        if obj is None:
+            print(f"  • head 记录器 {full_name} 不存在，跳过")
+            continue
+        location = info.get("location") if isinstance(info, dict) else None
+        if isinstance(location, (list, tuple)) and len(location) == 3:
+            obj.location = [float(value) for value in location]
+            applied_count += 1
+    return applied_count

@@ -334,6 +334,14 @@ class BlenderObjectManager:
         self._rebuild_right_elbow_ext()
         print("  ✓ 手指与右手肘部 ext 控制器驱动设置完成")
 
+    def add_head_recorders(self):
+        """为左右手五指建立/更新挂在手掌 H_* 下的大关节记录器 head_*（幂等）。"""
+        print("\n添加手指大关节 head_* 记录器...")
+        finger_shorts = (list(self.left_finger_controllers.values())
+                         + ["T_L"]
+                         + list(self.right_finger_controllers.values()))
+        ext_utils.add_finger_head_recorders(self, finger_shorts)
+
     def _rebuild_right_elbow_ext(self) -> None:
         """重建 ext_right_elbow 的位置驱动、Copy Location 与 Damped Track 约束（幂等）。
 
@@ -476,6 +484,7 @@ class BlenderObjectManager:
         # 添加手指 ext 辅助控件与 pole，并设置驱动
         self.add_finger_ext_and_poles()
         self.add_ext_drivers()
+        self.add_head_recorders()
 
         # 创建演奏者根 <缩写>_<名称>，挂接骨骼 / controller_root（乐器不挂根）
         self._organize_performer_root()

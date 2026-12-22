@@ -196,6 +196,12 @@ class HarpObjectManager(HarpConfig):
             for finger in self.finger_bases:
                 ext_utils.add_ext_driver(self, hand, finger, hand_is_parent=True)
 
+    def add_head_recorders(self) -> None:
+        """为左右手五指建立/更新挂在手掌 H_* 下的大关节记录器 head_*（幂等）。"""
+        print("\n添加手指大关节 head_* 记录器...")
+        ext_utils.add_finger_head_recorders(
+            self, self.left_finger_shorts + self.right_finger_shorts)
+
     def _setup_mid_hand_driver(self) -> None:
         """Mid_Hand = (H_L + H_R) / 2（WORLD_SPACE），先清后建"""
         h_l = self.obj("H_L")
@@ -245,6 +251,7 @@ class HarpObjectManager(HarpConfig):
         self.add_controllers()
         self.add_string_markers(string_count, double_string)
         self._setup_special_controllers()
+        self.add_head_recorders()
         self._organize_performer_root()
         return True
 

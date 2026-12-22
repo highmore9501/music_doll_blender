@@ -28,6 +28,7 @@ import bpy  # type: ignore
 from mathutils import Euler  # type: ignore
 
 from ..common import io_utils
+from ..common import ext_utils
 from ..common import state_io as _sio
 
 from .state import STATE_KEY
@@ -283,6 +284,13 @@ def export_recorder_info(file_path: str, config, skeleton,
                 f"  • pole 控件 {config.obj_name(pole_short)} 不存在，跳过（请先 Setup 创建）")
     result['pole_controller'] = pole_controllers
 
+    # head_controller：手指大关节记录器（挂在手掌 H_* 下，局部位置）
+    finger_shorts = config.get_finger_controller_shorts()
+    head_controllers = ext_utils.head_controller_entries(
+        config, finger_shorts, _pos)
+    result['head_controller'] = head_controllers
+    print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
+
     # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置），只用于摆姿势
     foot_controllers = {}
     foot_shorts = (list(config.foot_controllers.values())
@@ -426,6 +434,11 @@ def import_recorder_info(file_path: str, config, skeleton) -> bool:
             loc = pole_info.get("location")
             if loc:
                 obj.location = (loc[0], loc[1], loc[2])
+
+        # head_controller：手指大关节记录器（挂在 H_* 下，局部位置）
+        head_data = data.get("head_controller", {})
+        head_applied = ext_utils.apply_head_controller_entries(config, head_data)
+        print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
 
         # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置）
         for foot_short, foot_info in data.get("foot_controller", {}).items():

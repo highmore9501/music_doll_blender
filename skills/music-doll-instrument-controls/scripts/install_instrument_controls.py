@@ -1301,6 +1301,11 @@ def main():
             "还有 %d 处引用指向 test 控件：" % len(remaining)
             + json.dumps(remaining[:20], ensure_ascii=False))
 
+    # 骨架 IK 现在指向实际手指控制器了，按 IK 链根骨 head 放置手指大关节记录器
+    config.add_head_recorders()
+    bpy.context.view_layer.update()
+    log("手指大关节记录器 head_* 已按实际骨架重新定位")
+
     behavior_summary = {}
     behavior_max_translation = 0.0
     behavior_max_rotation = 0.0

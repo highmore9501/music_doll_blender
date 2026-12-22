@@ -14,6 +14,7 @@ from collections import defaultdict
 import bpy  # type: ignore
 
 from ..common import io_utils
+from ..common import ext_utils
 from .config import KeyRipple, KeyType, PositionType
 from .state import (
     set_state_data,
@@ -283,6 +284,13 @@ def export_avatar(
     result["pole_controller"] = pole_controllers
     print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
 
+    # ── head 记录器（手指大关节，挂在手掌 H_* 下，记局部位置） ──
+    finger_shorts = list(key_ripple.finger_controllers.values())
+    head_controllers = ext_utils.head_controller_entries(
+        key_ripple, finger_shorts, _pos)
+    result["head_controller"] = head_controllers
+    print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
+
     # ── 脚部控件（脚 IK 与脚 pole）：只在摆姿势时用，不参与演奏计算 ──
     foot_controllers = {}
     foot_found = 0
@@ -445,6 +453,12 @@ def import_avatar(
             if loc:
                 obj.location = loc
                 print(f"  ✓ 设置 {obj.name} 位置: {loc}")
+
+        # ── head_controller：手指大关节记录器（挂在 H_* 下，局部位置） ──
+        head_data = data.get("head_controller", {})
+        head_applied = ext_utils.apply_head_controller_entries(
+            key_ripple, head_data)
+        print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
 
         # ── hand_pivots：HP_L / HP_R 当前快照（只用局部 location 还原） ──
         hand_pivots = data.get("hand_pivots", {})

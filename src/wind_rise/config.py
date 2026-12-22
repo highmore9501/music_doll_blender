@@ -199,6 +199,13 @@ class WindRiseConfig:
                 ext_utils.add_ext_driver(self, hand, base, palm=f"H_{hand}",
                                          hand_is_parent=False)
 
+    def add_head_recorders(self):
+        """为左右手所有手指建立/更新挂在手掌 H_* 下的大关节记录器 head_*（幂等）。"""
+        print("\n添加手指大关节 head_* 记录器...")
+        finger_shorts = [short for hand in HANDS
+                         for short in iter_finger_controllers(hand)]
+        ext_utils.add_finger_head_recorders(self, finger_shorts)
+
     # ── setup_all_objects ─────────────────────────────────────
 
     def setup_all_objects(self) -> bool:
@@ -211,6 +218,7 @@ class WindRiseConfig:
         self._organize_instrument()
         self.add_controllers()
         self.add_ext_drivers()
+        self.add_head_recorders()
         self._organize_performer_root()
         return True
 

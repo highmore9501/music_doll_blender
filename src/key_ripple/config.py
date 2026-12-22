@@ -694,6 +694,12 @@ class KeyRipple:
             ext_utils.add_ext_driver(self, hand, str(finger_number),
                                      hand_is_parent=True)
 
+    def add_head_recorders(self) -> None:
+        """为左右手所有手指建立/更新挂在手掌 H_* 下的大关节记录器 head_*（幂等）。"""
+        print("\n添加手指大关节 head_* 记录器...")
+        ext_utils.add_finger_head_recorders(
+            self, list(self.finger_controllers.values()))
+
     def setup_all_objects(self):
         """一次性设置所有控制器和记录器（幂等）。
 
@@ -727,6 +733,7 @@ class KeyRipple:
             return False
         self.add_finger_pole_targets()
         self.add_ext_drivers()
+        self.add_head_recorders()
 
         # 演奏者根 <缩写>_<名称>（挂接骨骼 / controller_root；乐器不挂根）
         self._organize_performer_root()

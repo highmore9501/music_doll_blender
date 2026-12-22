@@ -19,6 +19,7 @@ import bpy  # type: ignore
 
 from ..common import state_io as _sio
 from ..common import io_utils
+from ..common import ext_utils
 
 from .state import STATE_KEY, HEAD_SAMPLE_KEY, missing_head_sample_states
 
@@ -186,6 +187,14 @@ def export_recorder_info(file_path: str, config, skeleton,
             print(f"  • pole 控件 {config.obj_name(pole_short)} 不存在，跳过（请先 Setup 创建）")
     result['pole_controller'] = pole_controllers
 
+    # head 记录器（手指大关节，挂在手掌 H_* 下，局部位置）
+    finger_shorts = [f"{base}_{hand}" for hand in ("L", "R")
+                     for base in ("T", "I", "M", "R", "P")]
+    head_controllers = ext_utils.head_controller_entries(
+        config, finger_shorts, _pos)
+    result['head_controller'] = head_controllers
+    print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
+
     # 标记数据来源（Rust 端按 is_blender 判断坐标系：true=Blender，false=Unreal）
     result['is_blender'] = not for_unreal
 
@@ -334,6 +343,11 @@ def import_recorder_info(file_path: str, config, skeleton) -> None:
                     pole_loaded += 1
         loaded_count += pole_loaded
 
+        # head 记录器（应用局部位置到对应 head_* 对象）
+        head_data = data.get('head_controller', {})
+        head_loaded = ext_utils.apply_head_controller_entries(config, head_data)
+        loaded_count += head_loaded
+
         print("\n" + "=" * 60)
         print("✓ 记录器信息导入成功!")
         print("=" * 60)
@@ -343,6 +357,7 @@ def import_recorder_info(file_path: str, config, skeleton) -> None:
         print(f" • 脚部控制器：{foot_loaded} 个")
         print(f" • 头部采样：{head_sample_loaded} 条")
         print(f" • pole 控件：{pole_loaded} 个")
+        print(f" • head 记录器：{head_loaded} 个")
         print(f" • 总计：{loaded_count} 个对象")
         print(f"  • 文件路径：{file_path}")
         _print_missing_head_samples(skeleton)

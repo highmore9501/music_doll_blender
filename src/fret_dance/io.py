@@ -10,6 +10,7 @@ import os
 import bpy  # type: ignore
 
 from ..common import io_utils
+from ..common import ext_utils
 from .enums import Instruments, BasePositions, LeftHandStates, RightHandStates
 
 
@@ -158,6 +159,15 @@ class IOManager:
         result["pole_controller"] = pole_controllers
         print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
 
+        # 5.5) head 记录器（手指大关节，挂在手掌 H_* 下，局部位置）
+        print("导出 head 记录器信息...")
+        finger_shorts = (list(self.left_finger_controllers.values())
+                         + list(self.right_finger_controllers.values()))
+        head_controllers = ext_utils.head_controller_entries(
+            self, finger_shorts, _pos)
+        result["head_controller"] = head_controllers
+        print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
+
         # 6) 其他设置（从骨骼读演奏者设置，保持无状态）
         settings = self.load_settings(target_skeleton)
         result["OTHER_SETTING"] = {
@@ -265,6 +275,12 @@ class IOManager:
             loc = pole_info.get("location")
             if loc:
                 obj.location = loc
+
+        # 4.5) head_controller：把局部位置应用到对应 head_* 记录器
+        print("导入 head 记录器信息...")
+        head_data = result.get("head_controller", {})
+        head_applied = ext_utils.apply_head_controller_entries(self, head_data)
+        print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
 
         # 5) 其他设置
         other = result.get("OTHER_SETTING", {})

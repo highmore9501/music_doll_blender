@@ -7,9 +7,13 @@ import os
 import bpy  # type: ignore
 
 from ..common import io_utils
+from ..common import ext_utils
 from ..common import performer_utils
 from ..common import state_io
-from .enums import midi_to_name, iter_foot_controllers, iter_pole_controllers
+from .enums import (
+    midi_to_name, iter_finger_controllers, iter_foot_controllers,
+    iter_pole_controllers,
+)
 from .state import (
     _get_wind_data,
     _set_wind_data,
@@ -120,6 +124,24 @@ def export_wind(file_path: str, skeleton, min_note: int, max_note: int,
     export_data["pole_controller"] = pole_controllers
     print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
 
+    # head_controller：手指大关节记录器（挂在手掌 H_* 下，局部位置）
+    finger_shorts = []
+    for hand in ("L", "R"):
+        finger_shorts.extend(iter_finger_controllers(hand))
+    head_controllers = {}
+    for finger_short in finger_shorts:
+        head_short = ext_utils.head_recorder_short(finger_short)
+        full = performer_utils.resolve(head_short, suffix)
+        obj = bpy.data.objects.get(full)
+        if obj is None:
+            print(f"  • head 记录器 {full} 不存在，跳过（请先 Setup 创建）")
+            continue
+        head_controllers[head_short] = {
+            "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
+        }
+    export_data["head_controller"] = head_controllers
+    print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
+
     # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置），只用于摆姿势。
     # 脚部极向量以 FP 开头（F_L / FP_L 成对出现）
     foot_controllers = {}
@@ -227,6 +249,21 @@ def import_wind(file_path: str, skeleton) -> dict:
         if loc:
             obj.location = loc
             print(f"  ✓ 设置 {full} 位置: {loc}")
+
+    # head_controller：把局部位置应用到对应 head_* 记录器
+    head_data = file_data.get("head_controller", {})
+    head_applied = 0
+    for short, head_info in head_data.items():
+        full = performer_utils.resolve(short, suffix)
+        obj = bpy.data.objects.get(full)
+        if obj is None:
+            print(f"  • head 记录器 {full} 不存在，跳过")
+            continue
+        loc = head_info.get("location")
+        if loc:
+            obj.location = loc
+            head_applied += 1
+    print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
 
     # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置）
     for foot_short, foot_info in file_data.get("foot_controller", {}).items():
