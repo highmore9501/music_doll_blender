@@ -1,0 +1,182 @@
+{
+  "asset_name": "ABP_大肥鱼",
+  "package_path": "/Game/MyCharacters/大肥鱼",
+  "target_skeleton": "/Game/MyCharacters/大肥鱼/大肥鱼_body_Skeleton",
+  "preview_skeletal_mesh": "/Game/MyCharacters/大肥鱼/大肥鱼_body",
+  "target_mesh": "/Game/MyCharacters/大肥鱼/大肥鱼_body",
+  "target_actor_label": "大肥鱼_Body",
+  "assign_mode": "mesh_post_process",
+  "overwrite": false,
+  "groups": [
+    {
+      "name": "BackHair",
+      "root_bone": "backHair_0_1_L",
+      "additional_root_bones": [
+        "backHair_0_1_R",
+        "backHair_12_1",
+        "backHair_15_1_L",
+        "backHair_15_1_R",
+        "backHair_18_1_L",
+        "backHair_18_1_R",
+        "backHair_1_1_L",
+        "backHair_1_1_R",
+        "backHair_21_1_L",
+        "backHair_21_1_R",
+        "backHair_22_1_L",
+        "backHair_22_1_R",
+        "backHair_23_1_L",
+        "backHair_23_1_R",
+        "backHair_26_1",
+        "backHair_27_1",
+        "backHair_29_1",
+        "backHair_30_1",
+        "backHair_32_1_L",
+        "backHair_32_1_R",
+        "backHair_5_1_L",
+        "backHair_5_1_R",
+        "backHair_9_1_L",
+        "backHair_9_1_R"
+      ],
+      "physics_settings": {
+        "world_damping_location": 0.8,
+        "world_damping_rotation": 0.8,
+        "radius": 3.0,
+        "limit_angle": 0.0,
+        "damping": 0.1,
+        "stiffness": 0.05
+      },
+      "bone_forward_axis": "X_POSITIVE",
+      "simulation_space": "COMPONENT_SPACE",
+      "dummy_bone_length": 0.0
+    },
+    {
+      "name": "SideFrontHair",
+      "root_bone": "ahoge_001",
+      "additional_root_bones": [
+        "frontHair_0_1",
+        "frontHair_1_1",
+        "frontHair_5_1",
+        "frontHair_6_1",
+        "sideHair_0_1_L",
+        "sideHair_0_1_R",
+        "sideHair_1_1_L",
+        "sideHair_1_1_R",
+        "sideHair_2_1_L",
+        "sideHair_2_1_R",
+        "sideHair_3_1_L",
+        "sideHair_3_1_R",
+        "sideHair_4_1_L",
+        "sideHair_4_1_R",
+        "sideHair_5_1_L",
+        "sideHair_5_1_R"
+      ],
+      "physics_settings": {
+        "world_damping_location": 0.8,
+        "world_damping_rotation": 0.8,
+        "radius": 3.0,
+        "limit_angle": 0.0,
+        "damping": 0.1,
+        "stiffness": 0.05
+      },
+      "bone_forward_axis": "X_POSITIVE",
+      "simulation_space": "COMPONENT_SPACE",
+      "dummy_bone_length": 0.0
+    },
+    {
+      "name": "Skirt",
+      "root_bone": "Skirt_C00_R00",
+      "additional_root_bones": [
+        "Skirt_C01_R00",
+        "Skirt_C02_R00",
+        "Skirt_C03_R00",
+        "Skirt_C04_R00",
+        "Skirt_C05_R00",
+        "Skirt_C06_R00",
+        "Skirt_C07_R00",
+        "Skirt_C08_R00",
+        "Skirt_C09_R00",
+        "Skirt_C10_R00",
+        "Skirt_C11_R00",
+        "Skirt_C12_R00",
+        "Skirt_C13_R00",
+        "Skirt_C14_R00",
+        "Skirt_C15_R00"
+      ],
+      "physics_settings": {
+        "world_damping_location": 0.8,
+        "world_damping_rotation": 0.8,
+        "radius": 3.0,
+        "limit_angle": 0.0,
+        "damping": 0.1,
+        "stiffness": 0.3
+      },
+      "bone_forward_axis": "X_POSITIVE",
+      "simulation_space": "COMPONENT_SPACE",
+      "dummy_bone_length": 0.0
+    },
+    {
+      "name": "Apron",
+      "root_bone": "apron_C00_R00",
+      "additional_root_bones": [
+        "apron_C01_R00",
+        "apron_C02_R00",
+        "apron_C03_R00",
+        "apron_C04_R00",
+        "apron_C05_R00",
+        "apron_C06_R00",
+        "apron_C07_R00"
+      ],
+      "physics_settings": {
+        "world_damping_location": 0.8,
+        "world_damping_rotation": 0.8,
+        "radius": 3.0,
+        "limit_angle": 0.0,
+        "damping": 0.1,
+        "stiffness": 0.2
+      },
+      "bone_forward_axis": "X_POSITIVE",
+      "simulation_space": "COMPONENT_SPACE",
+      "dummy_bone_length": 0.0
+    },
+    {
+      "name": "Ribbons",
+      "root_bone": "neck_ribbon_a_L_001",
+      "additional_root_bones": [
+        "neck_ribbon_a_R_001",
+        "neck_ribbon_b_L_001",
+        "neck_ribbon_b_R_001",
+        "tail_ribbon_a_L_001",
+        "tail_ribbon_a_R_001",
+        "tail_ribbon_b_L_001",
+        "tail_ribbon_b_R_001"
+      ],
+      "physics_settings": {
+        "world_damping_location": 0.8,
+        "world_damping_rotation": 0.8,
+        "radius": 3.0,
+        "limit_angle": 0.0,
+        "damping": 0.1,
+        "stiffness": 0.05
+      },
+      "bone_forward_axis": "X_POSITIVE",
+      "simulation_space": "COMPONENT_SPACE",
+      "dummy_bone_length": 0.0
+    },
+    {
+      "name": "Tail",
+      "root_bone": "tail_001",
+      "additional_root_bones": [],
+      "physics_settings": {
+        "world_damping_location": 0.8,
+        "world_damping_rotation": 0.8,
+        "radius": 3.0,
+        "limit_angle": 0.0,
+        "damping": 0.1,
+        "stiffness": 0.05
+      },
+      "bone_forward_axis": "X_POSITIVE",
+      "simulation_space": "COMPONENT_SPACE",
+      "dummy_bone_length": 0.0
+    }
+  ]
+}

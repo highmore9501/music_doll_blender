@@ -54,7 +54,7 @@ description: 给 MusicDoll 演奏者（或其它 UE 人物）的头发、裙子�
 
 ### 1. 从 .blend 骨架拿到链根（通用人物都这样做）
 
-1. 找到这个角色的 rig 源 `.blend`（MusicDoll 工程一般在 `H:\music_doll_blender\temp\rig_work\<名字>\` 或人物的工程目录；大肥鱼的在 `H:\music_doll_blender\temp\rig_work\dafeiyu\大肥鱼_rig.blend`）。
+1. 找到这个角色的 rig 源 `.blend`（在人物自己的工程目录里找；本技能不携带任何 `.blend` 文件）。
 2. 用 Blender 无头跑 `scripts/blender_dump_bone_tree.py`，把骨架层级导出成 `bone_tree.json`：
    ```
    blender -b "<rig>.blend" --python scripts/blender_dump_bone_tree.py -- "<out>\bone_tree.json"
@@ -157,7 +157,7 @@ config 的顶层字段（`examples/dafeiyu_kawaii_config.json` 是完整示例�
 - 重新加载 16 张图核对：目标组件 AnimClass 残留 0；读到 mesh 后处理的组件共 119 个（含同 mesh 多实例）；BigCollection 的 24 个后处理实例在 tick 后全部建立。
 - 大肥鱼自己的 `KR_Dafeiyu_Stage`：`大肥鱼_Body.anim_class` 为空，mesh 的 post_process = `ABP_大肥鱼_C`。
 - PIE 运行时抽查 Band：转换后的 `ABP_辛焱` 链相对根骨最大约 174°、`ABP_Mavuika` 的 `_HairB-L-A05` 约 10.4°；同一 PIE 关闭后处理对照为 0.000°（`ABP_迪卢克` 的 stiffness=0.3 链末节约 0.08°，幅度很小但非零；`荧_B` 在该 Sequence 段落根骨未动，无法作为运行时对照）。抽 Kawaii 效果要看链条中后段——紧邻根的第一节本来只动一点点。
-- 迁移前备份在 `H:\music_doll_blender\temp\kawaii_postprocess_migration_backup_20261215_2115\`（25 ABP + 25 mesh + 16 张 map + KR_Dafeiyu_Stage，manifest 有路径/大小）。
+- 迁移前备份覆盖 25 ABP + 25 mesh + 16 张 map + KR_Dafeiyu_Stage（manifest 有路径/大小）；这类大体积备份不随技能保存。
 - 迁移时加载 ClassicMusic 导致引擎自动给 `/Game/MyCharacters/哥伦比娅/裙`（MaterialInstanceConstant）加 Clothing usage flag；已保存该材质，dirty 归零。
 
 ## 参数选择的快速表
@@ -192,5 +192,5 @@ config 的顶层字段（`examples/dafeiyu_kawaii_config.json` 是完整示例�
 
 - ABP：`/Game/MyCharacters/大肥鱼/ABP_大肥鱼`（类 `/Game/MyCharacters/大肥鱼/ABP_大肥鱼.ABP_大肥鱼_C`），10 个 AnimGraph 节点，6 个 KawaiiPhysics 节点；BackHair(25) / SideFrontHair(17) / Skirt(16) / Apron(8) / Ribbons(8) / Tail(1)，合计 75 个链根；参数见上表。
 - 挂接：`/Game/MyCharacters/大肥鱼/大肥鱼_body` 的 `post_process_anim_blueprint` = 上述类；`大肥鱼_Body` 的组件 `get_post_process_instance()` 返回该类、`anim_class` 为 None；PIE 已确认只有 ControlRig 时也真的在算。
-- config：`examples/dafeiyu_kawaii_config.json`；regions：`examples/dafeiyu_regions.json`。骨头树来自 `H:\music_doll_blender\temp\dafeiyu_ue\bone_tree.json`（734 根骨）。
+- config：`examples/dafeiyu_kawaii_config.json`；regions：`examples/dafeiyu_regions.json`。骨头树来自本技能 `backup/dafeiyu_ue/bone_tree.json`（734 根骨）。
 - 中间探测输出在 `D:\kr_import\ue_jobs\out\`（如 `verify_dafeiyu_kawaii_abp.json`、`abp_dump_all.json`、`verify_all_kawaii_postprocess_abps.json`、`verify_all_migrated_maps.json`）。

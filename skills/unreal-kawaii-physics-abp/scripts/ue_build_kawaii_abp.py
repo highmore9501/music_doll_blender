@@ -22,7 +22,7 @@ import traceback
 
 import unreal
 
-CONFIG_PATH = os.environ.get("KAWAII_ABP_CONFIG", r"H:\music_doll_blender\temp\kawaii_abp_config.json")
+CONFIG_PATH = os.environ.get("KAWAII_ABP_CONFIG", r"H:\music_doll_blender\skills\unreal-kawaii-physics-abp\backup\kawaii_abp_config.json")
 
 
 def _bone_ref(bone_name):

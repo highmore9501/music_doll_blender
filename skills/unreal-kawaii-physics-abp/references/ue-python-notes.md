@@ -11,7 +11,7 @@
 - 文件可能被编辑器立刻抢读。直接 `Copy-Item` 到 jobs 目录偶尔会 `PermissionError: ... test.py`（job 失败并被移走）。
   `scripts/run_ue_python_job.ps1` 先写 `<name>.py.tmp` 再 `Move-Item` 改名，避免这个竞态；投完轮询 out/ 的 JSON。
 - 用完的探测脚本和临时资产自己清理；临时资产放 `/Game/__KawaiiScratch`，最后
-  `unreal.EditorAssetLibrary.delete_directory('/Game/__KawaiiScratch')`。平时不要动无关角色的 ABP 和用户的 level sequence。2026-12-15 的全项目“统一改后处理”是用户明确要求的迁移，动手前把 25 ABP + 25 mesh + 16 张 map + KR_Dafeiyu_Stage 备份到了 `H:\music_doll_blender\temp\kawaii_postprocess_migration_backup_20261215_2115\`。
+  `unreal.EditorAssetLibrary.delete_directory('/Game/__KawaiiScratch')`。平时不要动无关角色的 ABP 和用户的 level sequence。2026-12-15 的全项目“统一改后处理”是用户明确要求的迁移，动手前已备份 25 ABP + 25 mesh + 16 张 map + KR_Dafeiyu_Stage（这类大体积备份不随技能保存）。
 
 ## 读取 ABP / 节点 / 引脚
 

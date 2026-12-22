@@ -840,21 +840,21 @@ A：不要。脚本默认另存；原始 rig 文件留着做对照和回退。
 
 ## 实测记录（作者环境的验证日志）
 
-> 下面的表格是作者在自己工作目录里跑出来的记录，`instruments/...`、`temp/rig_work/...` 是当时的目录布局，
-> 不用照着建 —— 有用的是结论、映射表和各项误差量级。
+> 下面的表格是作者在自己工作目录里跑出来的记录，里面的 `instruments/...`、`violin_work/...`、`headchain_test/...` 等相对路径
+> 只是当时的目录布局，现已清理，不用照着建 —— 有用的是结论、映射表和各项误差量级。
 
 ### 第一次全量（2026-11-24）
 
 米娅的 6 个乐器版本都已用同一套脚本生成并独立验收（`instruments/<乐器>/verify_report.json`）：
 
-| 乐器 | 文件 | `controller_root` | 验收 |
-|---|---|---|---|
-| 小提琴 | `violin_work/米娅-星彩_小提琴.blend` | 颈骨 `首` | PASS |
-| 钢琴 | `instruments/key_ripple/米娅-星彩_钢琴.blend` | 无要求 | PASS |
-| 古筝 | `instruments/zheng_drift/米娅-星彩_古筝.blend` | 无要求 | PASS |
-| 架子鼓 | `instruments/beat_bloom/米娅-星彩_架子鼓.blend` | 无要求 | PASS |
-| 吉他 | `instruments/fret_dance/米娅-星彩_吉他.blend` | 胸骨 `上半身2` | PASS |
-| 手风琴 | `instruments/bellows_pulse/米娅-星彩_手风琴.blend` | 胸骨 `上半身2` | PASS |
+| 乐器 | `controller_root` | 验收 |
+|---|---|---|
+| 小提琴 | 颈骨 `首` | PASS |
+| 钢琴 | 无要求 | PASS |
+| 古筝 | 无要求 | PASS |
+| 架子鼓 | 无要求 | PASS |
+| 吉他 | 胸骨 `上半身2` | PASS |
+| 手风琴 | 胸骨 `上半身2` | PASS |
 
 > 这批文件是在**第 6 步（上半身 / 头部链）之前**生成的：28 项映射都对，但架子鼓 / 钢琴 / 古筝
 > 这三个版本里 `Head_Control` / `Look_At` 还躺在原点、人物没接上去。按现在的脚本重跑一次即可；
@@ -865,8 +865,8 @@ A：不要。脚本默认另存；原始 rig 文件留着做对照和回退。
 
 ### 上半身 / 头部链（2026-11-27）
 
-在 `temp/rig_work/mia/headchain_test/` 里把几种来源都跑通了（除最后一条，输入都是
-`米娅-星彩.blend`：650 骨、28 个 test 控件、1 单位 = 1 米）：
+在当时的 `headchain_test/` 练习目录里把几种来源都跑通了（除最后一条，输入都是同一个米娅 rig 阶段版本：
+650 骨、28 个 test 控件、1 单位 = 1 米）：
 
 | 来源 | 做法 | 结果 |
 |---|---|---|
@@ -884,7 +884,7 @@ A：不要。脚本默认另存；原始 rig 文件留着做对照和回退。
 `fallback_controls` 补脚控件）装完 + 验收 PASS，rest 网格 1.4 µm、进度块里头链一行写 `absent`
 ——说明这一步没把不带头部控件的乐器改坏。
 
-对照作者手工做的成品（同一角色的架子鼓版 `.blend`，不在仓库里）的三处差异：
+对照作者手工做的成品（同一角色的架子鼓版成品，不在仓库里）的三处差异：
 
 1. 他的 `Head_Control` 在颈尾**前上方约 1.4 cm**，rest 下 IK 把躯干掰了约 1 cm（颈尾离控制器 0.99 cm）；
    我们摆在颈尾上，rest 是精确解。**按规矩摆，不要照抄他的偏移。**
@@ -897,13 +897,13 @@ A：不要。脚本默认另存；原始 rig 文件留着做对照和回退。
 
 作者在米娅-架子鼓上遇到"Blender 里正常、进 Unreal 头/手落到别处"，修法是"先把出问题的控件
 `Alt+P`（保持变换）摘下来 → `Ctrl+P` 不带 inverse 挂回去 → 重录所有基准姿势"。
-事后把 `temp/rig_work/mia/` 下 47 个 `.blend`（6 个乐器版 + 各阶段副本）逐个数了一遍
+事后把米娅当时那批 47 个阶段版本（6 个乐器版 + 各阶段副本）逐个数了一遍
 `matrix_parent_inverse`：
 
 | 类别 | 文件数 | 结果 |
 |---|---|---|
-| 还留着 rig 阶段 `*_test` 控件的（`米娅-星彩.blend`、各备份、`headchain_test/上链*`、`violin_work/试装*`） | 11 | **每个文件 20 处**：`I/M/R/P/T_*_test` 与其 pole 挂在 `H_*_test`（rest 朝向 98.4°）下，`matrix_parent_inverse` 是手腕世界矩阵的逆，`location` 存的是世界值；"父级世界 × 本地"与真实位置差 **1.18 m / 98.4°** |
-| 乐器阶段成品（6 个乐器 + `instruments/` 与 `headchain_test/` 里的副本） | 36 | **0 处**：模块自己只写 `parent`（不动 parent inverse），test 控件在导出前已删除，所以导出的都是真局部值 |
+| 还留着 rig 阶段 `*_test` 控件的（主文件、各备份、上链练习稿、试装稿） | 11 | **每个文件 20 处**：`I/M/R/P/T_*_test` 与其 pole 挂在 `H_*_test`（rest 朝向 98.4°）下，`matrix_parent_inverse` 是手腕世界矩阵的逆，`location` 存的是世界值；"父级世界 × 本地"与真实位置差 **1.18 m / 98.4°** |
+| 乐器阶段成品（6 个乐器成品及练习副本） | 36 | **0 处**：模块自己只写 `parent`（不动 parent inverse），test 控件在导出前已删除，所以导出的都是真局部值 |
 
 源头在 rig 阶段的 `rig_apply.py`：手指控制器挂到手腕下时写的是
 `matrix_parent_inverse = hand.matrix_world.inverted()`（保留变换），于是 `location` 记的是世界值；

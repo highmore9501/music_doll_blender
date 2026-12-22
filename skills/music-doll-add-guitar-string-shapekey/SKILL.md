@@ -219,7 +219,8 @@ bend_is_push`。函数只改当前内存里的数据，**不会保存**；验收
 - 复选框属性：`src/fret_dance/ui.py` 的 `fret_dance_bend_is_push`
 - 词条：`src/common/i18n.py` 的 FretDance 工具模块区
 - 只读盘点：`scripts/audit_guitar_shapekeys.py`（本技能目录内）
-- 历史验收脚本（六弦 Mavuika，保留在 `temp/bend_shapekey/acceptance_check.py`）：
+- 历史验收脚本（六弦 Mavuika，仅保留脚本写法参考，备份在本技能 `backup/bend_shapekey/acceptance_check.py`）：
   展示了 92 项检查的写法，但其方向期望写死为旧的「0–2 弦推、3–5 弦拉」，
   **不能直接当通用验收脚本用**；请按本次用户给的方向映射改期望，或参考
-  `temp/bend_shapekey/test_checkbox_direction.py` 的复选框方向断言。
+  `backup/bend_shapekey/test_checkbox_direction.py` 的复选框方向断言。
+  两个脚本原本读取的 Blender 测试文件不随技能保存，脚本里的相对路径只是历史示例。
