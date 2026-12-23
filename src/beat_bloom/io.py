@@ -29,6 +29,12 @@ from .state import (
 from .enums import HAND_LIMBS
 
 
+OTHER_POSITION_SHORTS = (
+    "I_L", "M_L", "R_L", "P_L",
+    "I_R", "M_R", "R_R", "P_R", "Look_At",
+)
+
+
 def _old_pole_short(pole_short: str) -> str | None:
     """新 pole 短名 → 旧命名短名（一次性迁移）：'T_pole_L' → 'TP_L'，'I_pole_L' → 'I_L_pole'"""
     parts = pole_short.split("_pole_")
@@ -197,9 +203,9 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
         "MAPPING_HELPERS": mapping_helpers_out,
     }
 
-    # OTHER_CONTROLLERS：手指、Look_At、stick 的局部数据（父级下坐标）
+    # OTHER_CONTROLLERS：手指、Look_At、鼓槌控制器的局部数据（父级下坐标）
     other_controllers = {}
-    for short in ["I_L", "M_L", "R_L", "P_L", "I_R", "M_R", "R_R", "P_R", "Look_At"]:
+    for short in OTHER_POSITION_SHORTS:
         obj = cfg.obj(short)
         if obj is None:
             continue
@@ -207,7 +213,7 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
             "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
         }
 
-    for short in ["stick_L", "stick_R"]:
+    for short in cfg.stick_controllers.values():
         obj = cfg.obj(short)
         if obj is None:
             continue
@@ -409,14 +415,19 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
 
     _set_state(skeleton, state_data)
 
-    # OTHER_CONTROLLERS → 应用局部位置；stick 额外应用局部旋转
+    # OTHER_CONTROLLERS → 应用局部位置；鼓槌控制器额外应用局部旋转
     suffix = performer_utils.suffix_from_object(skeleton) or ""
     cfg = BeatBloomConfig(performer_suffix=suffix)
     other_controllers = import_data.get("OTHER_CONTROLLERS")
     if other_controllers is None:
         other_controllers = import_data.get("OTHER_POSITIONS", {})
 
+    stick_shorts = set(cfg.stick_controllers.values())
+    supported_other_shorts = set(OTHER_POSITION_SHORTS) | stick_shorts
     for short, info in other_controllers.items():
+        # 只接受明确列出的辅助控件名；旧文件里的 stick_L/stick_R 现在是鼓槌 mesh 的名字
+        if short not in supported_other_shorts:
+            continue
         obj = cfg.obj(short)
         if obj is None:
             print(f"  • 其他位置控件 {cfg.obj_name(short)} 不存在，跳过")
@@ -426,7 +437,7 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
             obj.location = loc
             print(f"  ✓ 设置 {obj.name} 位置: {loc}")
 
-        if short in ("stick_L", "stick_R"):
+        if short in stick_shorts:
             rot = info.get("rotation_quaternion")
             if rot and len(rot) == 4:
                 obj.rotation_mode = 'QUATERNION'

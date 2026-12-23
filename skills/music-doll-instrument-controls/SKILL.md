@@ -783,7 +783,7 @@ A：古筝的脚极向量 `F_L_pole/F_R_pole` 没有父级，不跟 `ZD_Mia` 根
 **Q：verify PASS 是不是所有乐器专属对象都查过了**
 A：不是。通用 verify 只断言 28 项映射、根节点跟随、极向量、动作等价、rest 网格，
 以及（声明了 `head_chain` 的乐器）上半身 / 头部链的九项。
-手风琴的 `left_bone/right_bone`、古筝的脚 pole、架子鼓的 `stick_L/R` 等模块额外对象，要按各乐器小节人工抽查。
+手风琴的 `left_bone/right_bone`、古筝的脚 pole、架子鼓的鼓槌 mesh `stick_L/R` 和鼓槌控制器 `stick_ctrl_L/R` 等模块额外对象，要按各乐器小节人工抽查。
 
 **Q：架子鼓 setup 报 dependency cycle**
 A：这是 beat_bloom 模块自身的循环（`Head_Control` 的 Track_To 指向 `Look_At`，而某些驱动又读
@@ -976,7 +976,8 @@ A：不要。脚本默认另存；原始 rig 文件留着做对照和回退。
   模块只保证它建在手掌原点、父级是 `H_L`、parent inverse 是单位阵。
 - **架子鼓**：`Middle_Hand` 是双手中点（位置由动画关键帧提供），`Look_At` 挂在它下面，
   `Head_Control` 用 TrackTo 看向 `Look_At`，`Middle_Hand` 上还有一条 -Z 轴指向
-  `controller_root` 的 Damped Track。模块还有 `stick_L/R` 等非 28 项控件；
+  `controller_root` 的 Damped Track。模块还有 `stick_ctrl_L/R` 鼓槌控制器等非 28 项控件
+  （分别挂在 `H_L/H_R` 下）；鼓槌 mesh 用 `stick_L/R` 命名，不能拿来命名控件。
   其中 `Head_Control` 默认停在原点，GUI 录 state 前要把它摆到头部。鼓组物体本身需要 GUI
   load_drumkit，安装脚本只建控件。旧场景里的 `Invert_Middle_Hand` / `Virtul_Middle_Hand` /
   `Head_Forward` 由 Setup 自动删除。

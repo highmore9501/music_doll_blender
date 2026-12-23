@@ -4,6 +4,7 @@
 基础控件：手掌 × 2、IK Pivot × 2、脚部 × 2、
 特殊朝向（Middle_Hand / Look_At / Head_Control）× 3。
 辅助控件（只在摆姿势时用，不参与 Rust 端计算）：
+- 左右鼓槌控制器（stick_ctrl_L / stick_ctrl_R，分别挂在手掌 H_L/H_R 下）
 - 左右手五指控制器 + ext 辅助控件（挂在手掌 H_L/H_R 下）、
   各手指 pole target（挂在对应 ext 下，命名与 Unreal 端一致：T_pole_L / I_pole_L 等）
 - 左右脚 pole target（FP_L / FP_R，与脚控件同级）
@@ -65,10 +66,11 @@ class BeatBloomConfig:
             "right_little": "P_R",
         }
 
-        # 鼓槌控件：分别挂在左右手掌下，需要参与导入导出（位置+旋转）
+        # 鼓槌控制器：分别挂在左右手掌下，鼓槌之后绑定到这两个控制器上；
+        # 自身局部位置+旋转随人物数据导出/导入
         self.stick_controllers = {
-            "left_stick": "stick_L",
-            "right_stick": "stick_R",
+            "left_stick": "stick_ctrl_L",
+            "right_stick": "stick_ctrl_R",
         }
 
         # 左右脚 pole target（与脚控件同级，只在摆姿势时用，不参与 Rust 端计算）
@@ -185,16 +187,8 @@ class BeatBloomConfig:
             if obj and obj.parent != controller_root:
                 obj.parent = controller_root
 
-        # 鼓槌控件（挂在 H_L / H_R 下）
-        left_hand = self.obj("H_L")
-        right_hand = self.obj("H_R")
-        for hand_short, stick_short in (("H_L", self.stick_controllers["left_stick"]),
-                                        ("H_R", self.stick_controllers["right_stick"])):
-            stick_obj = object_utils.create_or_update_object(
-                self.obj_name(stick_short), "cube", hand_coll)
-            hand_obj = left_hand if hand_short == "H_L" else right_hand
-            if stick_obj and hand_obj is not None and stick_obj.parent != hand_obj:
-                stick_obj.parent = hand_obj
+        # 鼓槌控制器（挂在 H_L / H_R 下）
+        self.add_stick_controllers(hand_coll)
 
         # 辅助控件：手指 + ext + pole（只在摆姿势时用，不参与 Rust 端计算）
         self.add_finger_ext_and_poles(hand_coll)
@@ -293,6 +287,17 @@ class BeatBloomConfig:
                 control_object.driver_remove("location", axis_index)
 
     # ── 手指 / ext / pole 辅助控件（只在摆姿势时用，不参与 Rust 端计算）──
+
+    def add_stick_controllers(self, hand_coll) -> None:
+        """创建/更新鼓槌控制器（stick_ctrl_L / stick_ctrl_R，分别挂在 H_L / H_R 下）"""
+        hand_objects = {"H_L": self.obj("H_L"), "H_R": self.obj("H_R")}
+        for hand_short, stick_short in (("H_L", self.stick_controllers["left_stick"]),
+                                        ("H_R", self.stick_controllers["right_stick"])):
+            stick_obj = object_utils.create_or_update_object(
+                self.obj_name(stick_short), "cube", hand_coll)
+            hand_obj = hand_objects[hand_short]
+            if stick_obj and hand_obj is not None and stick_obj.parent != hand_obj:
+                stick_obj.parent = hand_obj
 
     def add_finger_ext_and_poles(self, hand_coll) -> None:
         """创建左右手五指控制器 + ext 辅助控件 + 各手指 pole target：
