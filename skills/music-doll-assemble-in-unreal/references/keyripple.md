@@ -99,7 +99,7 @@ KR_<角色>（KeyRippleUnreal）
 `setup_all_objects` 只建控件、不建图表，顺序是：`base_root` → `controller_root` → 手掌 `H_*`/`HP_*` →
 脚 `F_*`/`FP_*` → `Mid_Hand` → 手指 `0_L`…`9_R` → `ext_*` → `Look_At`/`Head_Control` →
 `pole_0`…`pole_9` → 六个键盘位置控件 → 眼睛 `なごみ`。这是升级前的列表；当前版本还会建
-`pelvis`、左右 `elbow`、左右 `ext_elbow` 五个带后缀控件，并去掉状态里的 HP。控件总数随角色
+`pelvis`、左右 `elbow`、左右 `ext_elbow` 五个通用名控件，并去掉状态里的 HP。控件总数随角色
 不同，按实际 hierarchy 和同角色旧版对比（新版应比旧版多 5 个），不要写死 50。
 建完保存 rig。
 

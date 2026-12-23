@@ -7,16 +7,17 @@ Control Rig 之前，先读这份文档；常规的网格导入、演员、序�
 
 ## 1. 新版链条长什么样
 
-所有新控件都带演奏者后缀，例如 `pelvis_Dafeiyu`、`left_elbow_Dafeiyu`、
+Blender 侧的新控件对象名带演奏者后缀，例如 `pelvis_Dafeiyu`、`left_elbow_Dafeiyu`、
 `right_elbow_Dafeiyu`、`ext_left_elbow_Dafeiyu`、`ext_right_elbow_Dafeiyu`。
-Blender 和 Unreal 两边同名。
+Unreal 插件侧的控件名固定用通用名（`pelvis`、`left_elbow`、`right_elbow`、`ext_left_elbow`、
+`ext_right_elbow`），不带后缀。下表用通用短名：Blender 侧实际加 `_<后缀>`，Unreal 侧照写。
 
 | 控件 | 父级 | 作用 / 接线 |
 | --- | --- | --- |
-| `pelvis_<后缀>` | `controller_root` | 世界空间 Copy Location + Copy Rotation，目标为当前角色的上半身骨；不参与六状态录制 |
-| `left_elbow_<后缀>` / `right_elbow_<后缀>` | `pelvis` | 初始局部位置放在对应肘骨的 bone head，局部旋转为单位四元数；**不进任何约束**，这是手肘位置的录制源 |
-| `ext_left_elbow_<后缀>` / `ext_right_elbow_<后缀>` | `pelvis` | 位置由 driver 取同侧 elbow 的局部位置；再加 0.5 的 Copy Location（世界目标为同手中指控件 `2_L` / `7_R`，`use_offset=False`）和 `TRACK_X` 的 Damped Track 指向同一中指；不录制 |
-| `HP_L_<后缀>` / `HP_R_<后缀>` | 对应 `ext_elbow` | 迁移时保持世界位置；保留原隐藏 driver。退出六状态和 `.animation`，只留在 `.avatar` 的 `hand_pivots` 当前快照 |
+| `pelvis` | `controller_root` | 世界空间 Copy Location + Copy Rotation，目标为当前角色的上半身骨；不参与六状态录制 |
+| `left_elbow` / `right_elbow` | `pelvis` | 初始局部位置放在对应肘骨的 bone head，局部旋转为单位四元数；**不进任何约束**，这是手肘位置的录制源 |
+| `ext_left_elbow` / `ext_right_elbow` | `pelvis` | 位置由 driver 取同侧 elbow 的局部位置；再加 0.5 的 Copy Location（世界目标为同手中指控件 `2_L` / `7_R`，`use_offset=False`）和 `TRACK_X` 的 Damped Track 指向同一中指；不录制 |
+| `HP_L` / `HP_R` | 对应 `ext_elbow` | 迁移时保持世界位置；保留原隐藏 driver。退出六状态和 `.animation`，只留在 `.avatar` 的 `hand_pivots` 当前快照 |
 
 要点：
 
@@ -46,16 +47,11 @@ Blender 和 Unreal 两边同名。
 | `米娅-星彩_钢琴.blend` | Mia | `上半身` | `左ひじ` / `右ひじ` |
 | `Kinich_keyboard.blend` | Kinich | `上半身` | `ひじ.L` / `ひじ.R` |
 
-Unreal 里的骨名和 Blender 不一样，当前 Runtime Asset 的核对表是：
-
-| 后缀 | 上半身骨 | 肘骨（左 / 右） |
-| --- | --- | --- |
-| Rinmu | `上半身` | `ひじ_L` / `ひじ_R` |
-| Dafeiyu | `上半身` | `MCH_左ひじ` / `MCH_右ひじ` |
-| Furina | `上半身` | `MCH_ひじ_L` / `MCH_ひじ_R` |
-| Mia | `上半身` | `MCH_左ひじ` / `MCH_右ひじ` |
-| Sandrone | `c_spine_01_x` | `forearm_l` / `forearm_r` |
-| Kinich | `上半身` | `MCH_forearm_L` / `MCH_forearm_R` |
+Unreal 里的骨名和 Blender 不一样，也没有内置对照表：**agent 应该自行判断人物肘关节骨骼，并将
+elbow 控件移动到对应位置**。装配时直接读当前 Runtime Asset 的骨架层级（结合手臂 IK 链、父级和
+蒙皮权重）认出上半身骨和左右肘骨；插件只按默认控件流程创建 `pelvis`、`left_elbow`、`right_elbow`、
+`ext_left_elbow`、`ext_right_elbow`，不认角色、不查骨名，也不负责初始摆放。agent 建好控件后，
+把左右 elbow 控件挪到判断出的肘骨位置，`pelvis` 的跟随目标和 rig 图里引用的上半身骨都用同一次识别结果。
 
 不要只按名字猜骨。新角色要先读主骨架的父级、手臂 IK 链和权重来确认上半身/肘骨。
 一个已经踩过的例子：桑多涅没有 `上半身`，上半身控制骨是 `c_spine_01_x`，不是蒙皮的
@@ -94,8 +90,8 @@ Unreal 里的骨名和 Blender 不一样，当前 Runtime Asset 的核对表是�
   `{low|middle|high}_{white|black}_{left_elbow|right_elbow}`，每项有 `location`、
   `rotation_quaternion`（`[w,x,y,z]`）、`rotation_mode`、`location_in_controller_root`。
 - `hand_pivots` 只保存 `HP_L` / `HP_R` 的当前快照：`location` 和 `location_in_controller_root`。
-- Rust 侧动画通道名是通用 `left_elbow` / `right_elbow`；Blender/UE 插件负责解析到带后缀的真实
-  控件。不要改通用通道名。
+- Rust 侧动画通道名是通用 `left_elbow` / `right_elbow`。Blender 插件会解析到带 `_<后缀>` 的真实
+  控件；Unreal 插件直接用同名控件。不要改通用通道名。
 
 **不要伪造最终数据**：升级现有角色时缺少肘部六状态，就先留初始位置占位/空记录器；必须由作者
 用新版插件重新摆六种手位、保存状态并导出。`control_schema_version=1` 的旧 `.avatar` 和行为都由
@@ -110,23 +106,24 @@ Unreal 里的骨名和 Blender 不一样，当前 Runtime Asset 的核对表是�
 
 ### 5.1 控件与插件
 
-- 每个 Runtime Asset 新建或确认五个带后缀的控件：pelvis、左右 elbow、左右 ext_elbow；父级和
-  Blender 一样（pelvis ← controller_root，elbow/ext_elbow ← pelvis，HP ← ext_elbow）。控件数相对
-  旧版应 +5（六人实测旧版 50–59，新版对应多 5）。
-- `KeyRippleUnreal.cpp` 里有六个已验证角色的内部骨名表，`GetElbowBoneConfiguration()` 只读这张
-  表。新角色要在代码里补后缀映射（`PerformerSuffixFromDisplayName`）和内部骨名表，或在 Actor 的
-  既有 `PerformerSuffix` 上写后缀；**不要再加 `UpperBodyBoneName` / `LeftElbowBoneName` /
-  `RightElbowBoneName` 三个 UPROPERTY**。`PerformerSuffix` 是后缀覆盖，不是骨名属性。
+- 每个 Runtime Asset 新建或确认五个通用名控件：`pelvis`、`left_elbow`、`right_elbow`、
+  `ext_left_elbow`、`ext_right_elbow`；父级和 Blender 一样（pelvis ← controller_root，
+  elbow/ext_elbow ← pelvis，HP ← ext_elbow）。不带演奏者后缀，控件数相对旧版应 +5
+  （旧版实测 50–59，新版对应多 5）。
+- 插件侧不查演奏者身份，也没有骨名表或演奏者后缀属性：它只按默认控件流程创建这五个
+  控件。**elbow 控件放在哪里由 agent 决定**：装配时读当前 Runtime Asset 的骨架层级，自行判断
+  人物左右肘关节骨骼，再把 `left_elbow` / `right_elbow` 控件移动到对应肘骨位置。不要把骨名写回
+  插件，也不要为骨名新增 UPROPERTY。
 - 旧关卡里的 Actor 可能还在 `HandControllers` 里带 HP。`EnsureElbowControlSetup()` 会做惰性迁移：
   拆出 `HandPivots`、补 `ElbowControllers` / `ElbowRecorders`，不要覆盖 `RecorderTransforms` 里已有
   的录制值。
 
 ### 5.2 RigVM 图
 
-每个资产加 4 个节点和 4 条链接（节点名可沿用当前六人的命名）：
+每个资产加 4 个节点和 4 条链接（节点名可沿用现有资产的命名）：
 
-1. `GetUpperBody`：每帧读取上半身骨的 global transform。
-2. `SetPelvis`：把 `pelvis_<后缀>` 设成上半身 global，`Space=GlobalSpace`、`Weight=1`、
+1. `GetUpperBody`：每帧读取当前角色上半身骨的 global transform（骨名由 agent 读骨架后填）。
+2. `SetPelvis`：把 `pelvis` 设成上半身 global，`Space=GlobalSpace`、`Weight=1`、
    `bPropagateToChildren=true`；必须在手臂 IK 之前。
 3. `SetExtLeft` / `SetExtRight`：用 `SetExtControl` 把对应 `ext_elbow` 定位到肘部 0.5 → 中点方向。
    `OriginControl` 用同手中指（左 `2_L`、右 `7_R`），`MidpointControl` 用对应 elbow，
@@ -147,8 +144,9 @@ HP 世界位置保持。纯静态核对不等于编辑器运行时通过，也�
 - 编译前确认 `UnrealEditor` 没在运行；Build 命令和 commandlet 模板见主 `SKILL.md` 与
   `keyripple.md`。commandlet 返回 0 不代表 Python 成功，要看完整 stdout 和 traceback；修改
   `.uasset` 前先备份，保存后重新加载核对。
-- UE 当前六人骨名表是内部数据，不是给作者看的配置。新角色若只出现在 Blender 还没加 UE 表，
-  `SetupControllers` 会在需要初始摆放时明确报缺失，先把识别结果补进内部核对表。
+- 插件不再内置骨名表或演奏者后缀映射：`SetupControllers` 只按默认控件流程创建控件。新角色
+  不需要改插件源码；装配时由 agent 读当前骨架判断肘骨，并把 `left_elbow` / `right_elbow` 移动到
+  对应位置。
 
 ## 6. 验收与交接
 
