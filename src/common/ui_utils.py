@@ -30,6 +30,8 @@ bl_label_set = i18n.bl_label_set
 # 官网地址：插件面板底部的入口用它。用户正在用插件时想找下载、图文教程或授权码，
 # 不必再翻文档或凭记忆搜索，点一下由系统默认浏览器打开。
 SITE_URL = "https://musicdoll.online"
+# 两平台共用的术语页：手型定义、控件短名与 pole 例外表都在这一页。
+GLOSSARY_URL = "https://musicdoll.online/manuals/glossary"
 
 
 # ── 场景公共属性（由 register_scene_props 注册）────────────────
@@ -602,18 +604,29 @@ def draw_activity_curve_toggle(layout, context) -> None:
     )
 
 
-def draw_site_link(layout) -> None:
-    """面板底部的官网入口。
+def glossary_url() -> str:
+    """当前界面语言对应的共享术语页地址，避免沿用网站上次选择的语言。"""
+    return f"{GLOSSARY_URL}?lang={i18n.get_lang()}"
+
+
+def draw_footer_links(layout) -> None:
+    """面板底部的官网与共享术语页入口。
 
     装在用的人随时可能想查授权码、看教程或去下载别的乐器模块；把入口放在面板里，
     比把地址写在文档里有效得多。用 `wm.url_open` 而不是普通文本，Blender 会把它
-    交给系统默认浏览器打开。
+    交给系统默认浏览器打开。右侧的 `?` 打开 Blender / Unreal 共用的术语页。
     """
-    link_row = layout.row(align=True)
-    link_row.scale_y = 0.85
-    link_row.operator(
+    footer = layout.row(align=True)
+    footer.scale_y = 0.85
+    split = footer.split(factor=0.8, align=True)
+    site_column = split.column()
+    help_column = split.column()
+    site_column.operator(
         "wm.url_open", text=T("官网 · 下载 · 教程"), icon="URL"
     ).url = SITE_URL
+    help_column.operator(
+        "wm.url_open", text="?", icon="QUESTION"
+    ).url = glossary_url()
 
 
 class MUSICDOLL_PT_main_panel(Panel):
@@ -639,8 +652,8 @@ class MUSICDOLL_PT_main_panel(Panel):
         if get_active_performer(scene) is not None:
             draw_performer_ops(layout, context)
 
-        # 无论有没有选中角色，官网入口都在面板最底下
-        draw_site_link(layout)
+        # 无论有没有选中角色，官网与术语页入口都在面板最底下
+        draw_footer_links(layout)
 
 
 # ── 新建角色（角色生成器执行体）──────────────────────────────
