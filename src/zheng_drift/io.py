@@ -7,6 +7,7 @@
 
 - STRING_RECORDERS：弦位置标记（对象，物理参考点）；
 - LEFT/RIGHT_HAND_RECORDERS：左右手状态（存演奏者骨骼自定义属性，见 state.py）；
+  TP_L/TP_R 只属于静态 pole_controller，不写入手状态记录器；
 - FOOT_CONTROLLERS：脚部控制器（对象）；HEAD_SAMPLES：头部采样（存骨骼）。
 """
 
@@ -71,13 +72,19 @@ def _short_of(config, full: str) -> str:
     return full
 
 
+# 只属于静态 pole_controller 的手指极向量：不参与左右手状态记录器
+_POLE_ONLY_SHORTS = {"TP_L", "TP_R"}
+
+
 def _valid_controller_shorts(config, hand: str) -> set[str]:
-    """返回指定手的有效控制器短名集合（排除手指极向量）"""
+    """返回指定手的有效控制器短名集合（排除手指极向量 TP_L/TP_R 与 *_pole）"""
     controllers = (config.left_hand_controllers if hand == "left"
                    else config.right_hand_controllers)
     shorts = set()
     for key, short in controllers.items():
         if key.endswith("_pole") and "_ik_pivot" not in key:
+            continue
+        if short in _POLE_ONLY_SHORTS:
             continue
         shorts.add(short)
     return shorts
@@ -117,14 +124,19 @@ def export_recorder_info(file_path: str, config, skeleton,
     state = _sio.get_state_data(skeleton, STATE_KEY, {}) or {}
     left_hand_count = 0
     right_hand_count = 0
-    for hand_key, section in (("left_hand", "LEFT_HAND_RECORDERS"),
-                              ("right_hand", "RIGHT_HAND_RECORDERS")):
+    for hand_key, section, valid_shorts in (
+            ("left_hand", "LEFT_HAND_RECORDERS",
+             _valid_controller_shorts(config, "left")),
+            ("right_hand", "RIGHT_HAND_RECORDERS",
+             _valid_controller_shorts(config, "right"))):
         side = state.get(hand_key, {})
         for action_str, positions in side.items():
             for pos_str, controllers in positions.items():
                 for full, ctrl_data in controllers.items():
                     short = _short_of(config, full)
-                    if not short:
+                    if not short or short not in valid_shorts:
+                        # TP_L/TP_R 等极向量只属于静态 pole_controller：
+                        # 旧状态数据里即使残留，也不导出到手状态记录器
                         continue
                     recorder_name = f"{short}_{action_str}_{pos_str}"
                     result[section][recorder_name] = {

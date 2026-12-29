@@ -29,10 +29,15 @@ from .state import (
 from .enums import HAND_LIMBS
 
 
-OTHER_POSITION_SHORTS = (
-    "I_L", "M_L", "R_L", "P_L",
-    "I_R", "M_R", "R_R", "P_R", "Look_At",
+# 双手全部手指（含拇指）的 IK 末端控件：Unreal 导入时只写 Current，
+# 初始值由 BoneControlMapping 决定。
+IK_CONTROLLER_SHORTS = (
+    "T_L", "I_L", "M_L", "R_L", "P_L",
+    "T_R", "I_R", "M_R", "R_R", "P_R",
 )
+
+# other_controllers 里只记位置的定位控件（其余如鼓槌控制器、pole、head 记录器另行处理）
+OTHER_POSITION_SHORTS = ("Look_At",)
 
 
 def _old_pole_short(pole_short: str) -> str | None:
@@ -203,11 +208,26 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
         "MAPPING_HELPERS": mapping_helpers_out,
     }
 
-    # OTHER_CONTROLLERS：手指、Look_At、鼓槌控制器的局部数据（父级下坐标）
+    # ik_controllers：双手全部手指（含拇指）的 IK 末端控件局部位置
+    ik_controllers = {}
+    for short in IK_CONTROLLER_SHORTS:
+        obj = cfg.obj(short)
+        if obj is None:
+            print(f"  • IK 末端控件 {cfg.obj_name(short)} 不存在，跳过")
+            continue
+        ik_controllers[short] = {
+            "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
+        }
+    export_data["ik_controllers"] = ik_controllers
+    print(f"  • IK 末端控件：{len(ik_controllers)}/{len(IK_CONTROLLER_SHORTS)} 个")
+
+    # other_controllers：只需设定一次的定位 / pole target 控件
+    # （Look_At、鼓槌控制器、手指 pole、脚 pole、head 记录器）
     other_controllers = {}
     for short in OTHER_POSITION_SHORTS:
         obj = cfg.obj(short)
         if obj is None:
+            print(f"  • 定位控件 {cfg.obj_name(short)} 不存在，跳过")
             continue
         other_controllers[short] = {
             "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
@@ -216,6 +236,7 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
     for short in cfg.stick_controllers.values():
         obj = cfg.obj(short)
         if obj is None:
+            print(f"  • 鼓槌控制器 {cfg.obj_name(short)} 不存在，跳过")
             continue
         quat = obj.rotation_quaternion
         other_controllers[short] = {
@@ -223,55 +244,46 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
             "rotation_quaternion": _rot([quat.w, quat.x, quat.y, quat.z]),
         }
 
-    if other_controllers:
-        export_data["OTHER_CONTROLLERS"] = other_controllers
-
-    # pole_controller：挂在 ext 下的手指 pole 控件局部位置（短名键）
-    pole_controllers = {}
+    # 挂在 ext 下的手指 pole 控件局部位置（短名键）
     pole_shorts = cfg.get_pole_controller_shorts()
     pole_found = 0
     for pole_short in pole_shorts:
         obj = _resolve_pole_obj(cfg, pole_short)
         if obj is not None:
-            pole_controllers[pole_short] = {
+            other_controllers[pole_short] = {
                 "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
             }
             pole_found += 1
         else:
             print(
                 f"  • pole 控件 {cfg.obj_name(pole_short)} 不存在，跳过（请先 Setup 创建）")
-    export_data["pole_controller"] = pole_controllers
     print(f"  • pole 控件：{pole_found}/{len(pole_shorts)} 个")
+
+    # 脚 pole 只记位置；左右脚 IK 控件 F_L / F_R 全程都在运动，
+    # 击打位置已由 RECORDER_INFO 的状态记录保存，不在这里记录。
+    foot_pole_shorts = list(cfg.foot_pole_controllers.values())
+    foot_pole_found = 0
+    for foot_pole_short in foot_pole_shorts:
+        obj = cfg.obj(foot_pole_short)
+        if obj is None:
+            print(f"  • 脚部 pole 控件 {cfg.obj_name(foot_pole_short)} 不存在，跳过")
+            continue
+        other_controllers[foot_pole_short] = {
+            "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
+        }
+        foot_pole_found += 1
+    print(f"  • 脚部 pole 控件：{foot_pole_found}/{len(foot_pole_shorts)} 个")
 
     # head_controller：手指大关节记录器（挂在手掌 H_* 下，局部位置）
     finger_shorts = [finger_short for hand in ("L", "R")
                      for finger_short in cfg.finger_shorts_for_hand(hand)]
     head_controllers = ext_utils.head_controller_entries(
         cfg, finger_shorts, _pos)
-    export_data["head_controller"] = head_controllers
+    other_controllers.update(head_controllers)
     print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
 
-    # foot_controller：脚部控件（位置 + 旋转）与脚 pole（位置），只用于摆姿势
-    foot_controllers = {}
-    foot_pole_shorts = set(cfg.foot_pole_controllers.values())
-    foot_shorts = (list(cfg.foot_controllers.values()) + list(foot_pole_shorts))
-    foot_found = 0
-    for foot_short in foot_shorts:
-        full = cfg.obj_name(foot_short)
-        obj = bpy.data.objects.get(full)
-        if obj is None:
-            print(f"  • 脚部控件 {full} 不存在，跳过（请先 Setup 创建）")
-            continue
-        entry = {"location": _pos([obj.location.x, obj.location.y, obj.location.z])}
-        # 脚 pole 只取位置；脚 IK 控件还要带旋转（决定脚的朝向）
-        if foot_short not in foot_pole_shorts:
-            entry["rotation_quaternion"] = _rot(
-                [obj.rotation_quaternion.w, obj.rotation_quaternion.x,
-                 obj.rotation_quaternion.y, obj.rotation_quaternion.z])
-        foot_controllers[foot_short] = entry
-        foot_found += 1
-    export_data["foot_controller"] = foot_controllers
-    print(f"  • 脚部控件：{foot_found}/{len(foot_shorts)} 个")
+    export_data["other_controllers"] = other_controllers
+    print(f"  • 其它控件：{len(other_controllers)} 个")
 
     with open(file_path, "w", encoding="utf-8") as f:
         json.dump(export_data, f, indent=2, ensure_ascii=False)
@@ -332,6 +344,10 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
 
     if "RECORDER_INFO" not in import_data or "MAPPING_HELPERS" not in import_data:
         raise ValueError("文件格式不正确，缺少 RECORDER_INFO 或 MAPPING_HELPERS 字段")
+    if "ik_controllers" not in import_data or "other_controllers" not in import_data:
+        raise ValueError(
+            "文件格式不正确：缺少 ik_controllers 或 other_controllers 字段"
+            "（旧版 .drummer 请用新版插件重新导出）")
 
     recorder_info = import_data["RECORDER_INFO"]
     mapping_helpers_in = import_data["MAPPING_HELPERS"]
@@ -415,66 +431,67 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
 
     _set_state(skeleton, state_data)
 
-    # OTHER_CONTROLLERS → 应用局部位置；鼓槌控制器额外应用局部旋转
+    # ik_controllers / other_controllers → 把对应 Blender 对象移到文件给的位置。
+    # Blender 侧两类没有区别；初始值 / 当前值是 Unreal 端的概念。
     suffix = performer_utils.suffix_from_object(skeleton) or ""
     cfg = BeatBloomConfig(performer_suffix=suffix)
-    other_controllers = import_data.get("OTHER_CONTROLLERS")
-    if other_controllers is None:
-        other_controllers = import_data.get("OTHER_POSITIONS", {})
 
-    stick_shorts = set(cfg.stick_controllers.values())
-    supported_other_shorts = set(OTHER_POSITION_SHORTS) | stick_shorts
-    for short, info in other_controllers.items():
-        # 只接受明确列出的辅助控件名；旧文件里的 stick_L/stick_R 现在是鼓槌 mesh 的名字
-        if short not in supported_other_shorts:
+    ik_data = import_data["ik_controllers"]
+    ik_applied = 0
+    for short, info in ik_data.items():
+        if short not in IK_CONTROLLER_SHORTS:
+            print(f"  • 未知 IK 末端控件键名 {short}，跳过")
             continue
         obj = cfg.obj(short)
         if obj is None:
-            print(f"  • 其他位置控件 {cfg.obj_name(short)} 不存在，跳过")
+            print(f"  • IK 末端控件 {cfg.obj_name(short)} 不存在，跳过")
             continue
-        loc = info.get("location")
-        if loc:
+        loc = info.get("location") if isinstance(info, dict) else None
+        if loc and len(loc) == 3:
             obj.location = loc
+            ik_applied += 1
             print(f"  ✓ 设置 {obj.name} 位置: {loc}")
+    print(f"  • IK 末端控件：写入 {ik_applied}/{len(ik_data)} 个")
 
+    other_data = import_data["other_controllers"]
+    stick_shorts = set(cfg.stick_controllers.values())
+    pole_shorts = set(cfg.get_pole_controller_shorts())
+    foot_pole_shorts = set(cfg.foot_pole_controllers.values())
+    finger_shorts = [finger_short for hand in ("L", "R")
+                     for finger_short in cfg.finger_shorts_for_hand(hand)]
+    head_shorts = {ext_utils.head_recorder_short(finger_short)
+                   for finger_short in finger_shorts}
+    position_only_shorts = set(OTHER_POSITION_SHORTS) | foot_pole_shorts | head_shorts
+    other_applied = 0
+    for short, info in other_data.items():
         if short in stick_shorts:
-            rot = info.get("rotation_quaternion")
-            if rot and len(rot) == 4:
-                obj.rotation_mode = 'QUATERNION'
-                obj.rotation_quaternion = rot
-                print(f"  ✓ 设置 {obj.name} 旋转: {rot}")
-
-    # pole_controller → 应用局部位置到对应 pole 控件
-    pole_data = import_data.get("pole_controller", {})
-    for pole_short, pole_info in pole_data.items():
-        obj = _resolve_pole_obj(cfg, pole_short)
-        if obj is None:
-            print(f"  • pole 控件 {cfg.obj_name(pole_short)} 不存在，跳过")
+            obj = cfg.obj(short)
+        elif short in pole_shorts:
+            obj = _resolve_pole_obj(cfg, short)
+        elif short in position_only_shorts:
+            obj = cfg.obj(short)
+        else:
+            print(f"  • 未知其它控件键名 {short}，跳过")
             continue
-        loc = pole_info.get("location")
-        if loc:
+        if obj is None:
+            print(f"  • 其它控件 {cfg.obj_name(short)} 不存在，跳过")
+            continue
+        if not isinstance(info, dict):
+            continue
+        applied = False
+        loc = info.get("location")
+        if loc and len(loc) == 3:
             obj.location = loc
+            applied = True
             print(f"  ✓ 设置 {obj.name} 位置: {loc}")
-
-    # head_controller → 应用局部位置到对应 head_* 记录器
-    head_data = import_data.get("head_controller", {})
-    head_applied = ext_utils.apply_head_controller_entries(cfg, head_data)
-    print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
-
-    # foot_controller → 脚部控件（位置 + 旋转）与脚 pole（位置）
-    for foot_short, foot_info in import_data.get("foot_controller", {}).items():
-        full = cfg.obj_name(foot_short)
-        obj = bpy.data.objects.get(full)
-        if obj is None:
-            print(f"  • 脚部控件 {full} 不存在，跳过")
-            continue
-        loc = foot_info.get("location")
-        if loc:
-            obj.location = loc
-        quat = foot_info.get("rotation_quaternion")
-        if quat and len(quat) == 4:
+        rot = info.get("rotation_quaternion")
+        if rot and len(rot) == 4:
             obj.rotation_mode = 'QUATERNION'
-            obj.rotation_quaternion = quat
-        print(f"  ✓ 设置 {obj.name}: {loc}")
+            obj.rotation_quaternion = rot
+            applied = True
+            print(f"  ✓ 设置 {obj.name} 旋转: {rot}")
+        if applied:
+            other_applied += 1
+    print(f"  • 其它控件：写入 {other_applied}/{len(other_data)} 个")
 
     print(f"✓ 导入完成：{len(recorder_info)} 条记录器信息 ← {file_path}")

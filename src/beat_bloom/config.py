@@ -8,8 +8,10 @@
 - 左右手五指控制器 + ext 辅助控件（挂在手掌 H_L/H_R 下）、
   各手指 pole target（挂在对应 ext 下，命名与 Unreal 端一致：T_pole_L / I_pole_L 等）
 - 左右脚 pole target（FP_L / FP_R，与脚控件同级）
-这些辅助控件的位置/朝向随演奏者数据导出导入（见 io.py 的 pole_controller /
-foot_controller 两段），所以换端时不用重新摆一遍。
+这些辅助控件的位置/朝向随演奏者数据导出导入（见 io.py 的 ik_controllers /
+other_controllers 两段），所以换端时不用重新摆一遍。
+- ik_controllers：双手全部手指（含拇指）的 IK 末端控件
+- other_controllers：只需设定一次的定位 / pole target 控件（含 head 记录器）
 所有控件名带演奏者后缀（<短名>_<suffix>），通过 obj_name / obj 方法访问。
 """
 

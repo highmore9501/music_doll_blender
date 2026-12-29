@@ -11,6 +11,9 @@
   RIGHT_HAND_RECORDERS     ← 骨骼 JSON hand_poses.right
   HEAD_RECORDERS           ← 骨骼 JSON head_poses（展平为 Head_{pose} 键）
   FOOT_REST_RECORDERS      ← 骨骼 JSON foot_rest（F_rest_L / F_rest_R 键）
+  FOOT_CONTROLLERS         ← 旧文件兼容：仅导入时读取；不再导出。脚部数据以
+                             PEDAL_POSITION_RECORDERS（踩踏板状态）与
+                             FOOT_REST_RECORDERS（休息状态）为准。
 """
 
 import bpy  # type: ignore
@@ -211,6 +214,10 @@ def import_harpist(file_path: str, suffix: str, skeleton, props) -> None:
     head_data = raw.get("head_controller", {})
     head_applied = ext_utils.apply_head_controller_entries(harp_config, head_data)
     print(f"  • head 记录器：写入 {head_applied}/{len(head_data)} 个")
+
+    # FOOT_CONTROLLERS → 脚部控件对象（F_L / F_R / FP_L / FP_R）
+    for foot_short, foot_info in raw.get("FOOT_CONTROLLERS", {}).items():
+        _write_obj_transform(_pu.resolve(foot_short, suffix), foot_info)
 
     # PEDAL_POSITION_RECORDERS → 骨骼 JSON
     data["pedal_positions"] = dict(raw.get("PEDAL_POSITION_RECORDERS", {}))

@@ -50,7 +50,8 @@ def summarize(path):
         "is_unreal": data.get("is_unreal"),
         "recorders": len(data.get("RECORDER_INFO", {})),
         "helpers": len(data.get("MAPPING_HELPERS", {})),
-        "other_controllers": len(data.get("OTHER_CONTROLLERS", {})),
+        "ik_controllers": len(data.get("ik_controllers", {})),
+        "other_controllers": len(data.get("other_controllers", {})),
     }
 
 

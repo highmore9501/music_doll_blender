@@ -291,7 +291,7 @@ def export_avatar(
     result["head_controller"] = head_controllers
     print(f"  • head 记录器：{len(head_controllers)}/{len(finger_shorts)} 个")
 
-    # ── 脚部控件（脚 IK 与脚 pole）：只在摆姿势时用，不参与演奏计算 ──
+    # ── 脚部控件（脚 IK 与脚 pole）：坐姿演奏者摆放脚用，不参与演奏计算 ──
     foot_controllers = {}
     foot_found = 0
     for controller_key, controller_short in key_ripple.foot_controllers.items():
