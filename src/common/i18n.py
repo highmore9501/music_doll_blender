@@ -130,9 +130,9 @@ _DICT: dict[str, dict[str, str]] = {
     # ═══════════════════════════════════════════════════════════
     "无": {"zh": "无", "en": "(none)"},
     "活动曲线": {"zh": "活动曲线", "en": "Activity Curve"},
-    "生成动画时写入活动曲线与可见性": {
-        "zh": "生成动画时写入活动曲线与可见性",
-        "en": "Write activity curve and visibility when generating animation",
+    "生成动画时写入活动曲线与可见性；不勾选时人物全程都在活动": {
+        "zh": "生成动画时写入活动曲线与可见性；不勾选时人物全程都在活动",
+        "en": "Write activity curve and visibility when generating animation; when unchecked, the performer stays active throughout",
     },
     "官网 · 下载 · 教程": {
         "zh": "官网 · 下载 · 教程",

@@ -540,7 +540,7 @@ def register_scene_props():
     if not hasattr(bpy.types.Scene, SCENE_WRITE_ACTIVITY_CURVE):
         setattr(bpy.types.Scene, SCENE_WRITE_ACTIVITY_CURVE, BoolProperty(
             name=T("活动曲线"),
-            description=T("生成动画时写入活动曲线与可见性"),
+            description=T("生成动画时写入活动曲线与可见性；不勾选时人物全程都在活动"),
             default=True,
         ))
 

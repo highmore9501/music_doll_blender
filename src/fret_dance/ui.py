@@ -410,6 +410,13 @@ class FRET_DANCE_OT_select_animation_file(Operator, ImportHelper):
                 self.report(
                     {'WARNING'}, T("Following files not found: %s") % vibrato_shape_key_file)
 
+            # 推弦 shape key 同样是可选产物；旧配置里可能没有这个键
+            bend_shape_key_file = data.get("bend_shape_key_file")
+            if bend_shape_key_file and not data_path.resolve_from_data(
+                    data, self.filepath, "bend_shape_key_file"):
+                self.report(
+                    {'WARNING'}, T("Following files not found: %s") % bend_shape_key_file)
+
             self.report({'INFO'}, T(
                 "Animation config file loaded successfully"))
             context.scene.fret_dance_animation_file = self.filepath
@@ -532,10 +539,13 @@ class FRET_DANCE_OT_generate_string_animation(Operator):
                 config, config_path, 'guitar_string_recorder_file')
             vibrato_shape_key_path = data_path.resolve_from_data(
                 config, config_path, 'vibrato_shape_key_file')
+            bend_shape_key_path = data_path.resolve_from_data(
+                config, config_path, 'bend_shape_key_file')
             if string_recorder_path:
                 summary = animate_string(
                     string_recorder_path,
                     vibrato_shape_key_file=vibrato_shape_key_path,
+                    bend_shape_key_file=bend_shape_key_path,
                     suffix=suffix,
                     instrument=_get_active_instrument(context))
                 if summary["shape_keys"] == 0:
@@ -645,10 +655,13 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
                 config, config_path, 'guitar_string_recorder_file')
             vibrato_shape_key_path = data_path.resolve_from_data(
                 config, config_path, 'vibrato_shape_key_file')
+            bend_shape_key_path = data_path.resolve_from_data(
+                config, config_path, 'bend_shape_key_file')
             if string_recorder_path:
                 summary = animate_string(
                     string_recorder_path,
                     vibrato_shape_key_file=vibrato_shape_key_path,
+                    bend_shape_key_file=bend_shape_key_path,
                     suffix=suffix,
                     instrument=_get_active_instrument(context))
                 success_count += 1

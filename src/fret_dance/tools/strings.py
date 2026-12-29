@@ -27,6 +27,7 @@ BEND_REFERENCE_LENGTH_RATIO = 0.015
 # 同一截面各顶点沿弦向的投影几乎相同，不同截面之间才隔着一个明显的间距。
 _RING_PROJECTION_GAP = 0.001
 _STRING_VIBRATION_KEY_PATTERN = re.compile(r"^s(\d+)fret(\d+)(up|down)$")
+_BEND_FRET12_KEY_PATTERN = re.compile(r"^s(\d+)fret12bend$")
 
 
 def move_string(offset, direction_vector=None, ratio=1.0, suffix=""):
@@ -525,6 +526,51 @@ def _reference_ring_center(record: dict):
         return None
     _, ring_members = record["ring_peak_by_fret"][BEND_REFERENCE_FRET]
     return _ring_center_local(record["basis_coordinates"], ring_members)
+
+
+def collect_bend_string_geometry(target_object) -> dict:
+    """读取网格现有 bend shape key，返回每根弦的实际推弦方向和 12 品参考距离。
+
+    方向和距离都取网格本地坐标；第 12 品的 bend 键满值时达到该品的参考距离，
+    所以所有顶点里最大的位移长度就是参考距离，位移单位向量就是推弦方向。
+    导出角色数据时由 io.py 把方向转成目标坐标格式，距离不变。没有可用的
+    `s{弦号}fret12bend` 键时返回空字典。
+    """
+    if target_object is None or target_object.type != 'MESH':
+        return {}
+    shape_keys = getattr(target_object.data, "shape_keys", None)
+    if shape_keys is None or not shape_keys.key_blocks:
+        return {}
+    vertex_count = len(target_object.data.vertices)
+    basis_coordinates = _copy_shape_key_coordinates(
+        shape_keys.key_blocks[0], vertex_count)
+    geometry = {}
+    for block in shape_keys.key_blocks:
+        match = _BEND_FRET12_KEY_PATTERN.match(block.name)
+        if match is None:
+            continue
+        coordinates = _copy_shape_key_coordinates(block, vertex_count)
+        bend_direction = None
+        reference_distance = 0.0
+        for vertex_index in range(vertex_count):
+            offset = vertex_index * 3
+            delta = mathutils.Vector((
+                coordinates[offset] - basis_coordinates[offset],
+                coordinates[offset + 1] - basis_coordinates[offset + 1],
+                coordinates[offset + 2] - basis_coordinates[offset + 2],
+            ))
+            distance = delta.length
+            if distance > reference_distance:
+                reference_distance = distance
+                bend_direction = delta / distance
+        if bend_direction is None or reference_distance <= 1e-9:
+            continue
+        geometry[match.group(1)] = {
+            "direction": [
+                bend_direction.x, bend_direction.y, bend_direction.z],
+            "reference_distance": reference_distance,
+        }
+    return geometry
 
 
 def _reference_bend_distance(record: dict, records: dict) -> float:

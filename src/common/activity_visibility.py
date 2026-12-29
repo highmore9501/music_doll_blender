@@ -15,6 +15,9 @@ Blender 的父子可见性不会自动传递，所以不能只隐藏演奏者根
 关键点不是等距的：每个半周期保留一个上升沿，下降沿随包络后移（出现）或
 前移（消失），于是 1 的区间变长、0 的区间变短。只把所有关键点整体加密，
 只会让闪烁变快，1 和 0 的比例仍然是 50%。
+
+不勾选「写入活动曲线」时不使用 Rust 给出的活动 / 不活动分段，而是写入
+全程为 1 的活动曲线和全程为 1 的可见性曲线，演奏者整段都在活动、全程显示。
 """
 from __future__ import annotations
 
@@ -33,6 +36,9 @@ FLICKER_HALF_PERIOD_SECONDS = 0.05
 APPEAR_SECONDS = 3.0
 DISAPPEAR_SECONDS = 3.0
 MIN_VISIBLE_FRAMES = 1
+
+# 不写入活动曲线时使用的等价数据：整条时间轴都处于活动状态。
+ALWAYS_ACTIVE_POINTS = [(0.0, 1.0)]
 
 _ACTIVITY_MANIFEST_KEYS = (
     "activity_curve_path",
@@ -322,8 +328,13 @@ def apply_activity_visibility(
     points: list[tuple[float, float]],
     suffix: str,
     performer=None,
+    always_active: bool = False,
 ) -> bool:
-    """写入活动曲线与可见性驱动；找不到 controller_root 时返回 False。"""
+    """写入活动曲线与可见性驱动；找不到 controller_root 时返回 False。
+
+    `always_active=True` 时不按活动区间生成闪烁与淡入淡出，可见性全程为 1，
+    驱动后就是全程可见。
+    """
     if not points:
         return False
 
@@ -344,8 +355,11 @@ def apply_activity_visibility(
         controller_root, ACTIVITY_CURVE_PROP, points,
         constant_interpolation=False)
 
-    fps = _scene_fps()
-    visibility_points = build_visibility_curve(points, fps)
+    if always_active:
+        visibility_points = [(0.0, 1.0)]
+    else:
+        fps = _scene_fps()
+        visibility_points = build_visibility_curve(points, fps)
     _write_custom_property_curve(
         controller_root, VISIBILITY_CURVE_PROP, visibility_points,
         constant_interpolation=True)
@@ -375,9 +389,15 @@ def apply_from_manifest(
     write_activity_curve: bool = True,
     performer=None,
 ) -> bool:
-    """从汇总文件读活动曲线并写入；`write_activity_curve=False` 时直接跳过。"""
+    """从汇总文件读活动曲线并写入。
+
+    `write_activity_curve=False` 时不读产物里的活动 / 不活动分段，而是写入
+    「全程都在活动」的等价曲线：活动曲线全程为 1、人物全程显示。
+    """
     if not write_activity_curve:
-        return False
+        return apply_activity_visibility(
+            ALWAYS_ACTIVE_POINTS, suffix, performer=performer,
+            always_active=True)
 
     curve_path = activity_curve_path_from_manifest(manifest_path)
     if not curve_path:

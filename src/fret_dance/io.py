@@ -128,6 +128,25 @@ class IOManager:
                 result["LEFT_FINGER_POSITIONS"][position_enum] = _pos(
                     list(obj.location))
 
+        # 3.5) 目标乐器 bend shape key 的实际方向与 12 品参考距离
+        if self.target_instrument is not None:
+            from .tools.strings import collect_bend_string_geometry
+            bend_geometry = collect_bend_string_geometry(self.target_instrument)
+            if bend_geometry:
+                print("导出推弦 shape key 几何信息...")
+                for string_index, geometry in bend_geometry.items():
+                    direction = _pos(geometry["direction"])
+                    direction_length = sum(
+                        component * component for component in direction) ** 0.5
+                    if direction_length > 1e-12:
+                        direction = [
+                            component / direction_length for component in direction]
+                    result["BEND_STRING_GEOMETRY"][string_index] = {
+                        "direction": direction,
+                        "reference_distance": geometry["reference_distance"],
+                    }
+                print(f"  • bend 几何：{len(bend_geometry)} 根弦")
+
         # 4) 右手 → RIGHT_HAND_POSITIONS
         print("导出右手控制器信息...")
         right_hand_data = data.get("right_hand", {})

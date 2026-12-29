@@ -197,10 +197,10 @@ def animate_controller_root(animation_file: str, suffix: str = ""):
     print(f"吉他偏移动画已成功从 {animation_file} 生成")
 
 
-# ── 弦与摇把的 shape key 动画 ─────────────────────────────────
+# ── 弦、摇把与推弦的 shape key 动画 ───────────────────────────
 #
-# 弦振动与摇把形变在同一个物体上 —— MusicDoll 的「目标乐器」属性所指的那个物体。
-# 两份数据各自带帧号，先各自读成逐通道的关键帧，再合成一张通道表，最后一次性
+# 弦振动、摇把与推弦形变在同一个物体上 —— MusicDoll 的「目标乐器」属性所指的那个物体。
+# 几份数据各自带帧号，先各自读成逐通道的关键帧，再合成一张通道表，最后一次性
 # 写进这个物体：一个物体的 shape key 只能挂一条动作，分两次写会把先写的那份顶掉。
 
 #: 摇把形变的两个通道名，与 Rust 端输出字段同名
@@ -312,6 +312,86 @@ def _merge_vibrato_channels(instrument, channels: dict,
     return merged_frames
 
 
+def _bend_shape_key_name(string_index: int, fret: int) -> str:
+    """推弦 shape key 的名字：`s{弦号}fret{品号}bend`。"""
+    return f"s{string_index}fret{fret}bend"
+
+
+def _merge_bend_channels(instrument, channels: dict,
+                         bend_shape_key_file: str):
+    """读推弦 shape key 数据，并进同一张通道表；返回 (通道数, 关键帧数)。
+
+    文件里每个通道自带 `shape_key` 与一组 `frames` / `values`；半音到满值的换算
+    已由 Rust 端做完，这里只负责把目标乐器上真实存在的键写进通道表。超过一个
+    全音的推弦会超过 shape key 默认滑块上限，读取后按文件里的最大值放宽滑块。
+    """
+    if not bend_shape_key_file:
+        return 0, 0
+    if not os.path.exists(bend_shape_key_file):
+        print(f"警告: 推弦 shape key 文件不存在，跳过: {bend_shape_key_file}")
+        return 0, 0
+
+    with open(bend_shape_key_file, "r", encoding="utf-8") as file:
+        bend_channels = json.load(file)
+
+    if not isinstance(bend_channels, list):
+        print(f"警告: 推弦 shape key 文件格式不对，跳过: {bend_shape_key_file}")
+        return 0, 0
+
+    key_blocks = instrument.data.shape_keys.key_blocks
+    merged_channels = 0
+    merged_keyframes = 0
+    missing_names = []
+
+    for channel in bend_channels:
+        if not isinstance(channel, dict):
+            continue
+        shape_key_name = channel.get("shape_key")
+        if not shape_key_name:
+            string_index = channel.get("string_index")
+            fret = channel.get("fret")
+            if not isinstance(string_index, int) or not isinstance(fret, int):
+                continue
+            shape_key_name = _bend_shape_key_name(string_index, fret)
+        if shape_key_name not in key_blocks:
+            missing_names.append(shape_key_name)
+            continue
+
+        frames = channel.get("frames", [])
+        values = channel.get("values", [])
+        if len(frames) != len(values):
+            print(f"警告: 推弦通道 {shape_key_name} 的帧数与数值数不一致，跳过")
+            continue
+
+        written = 0
+        minimum_value = float("inf")
+        maximum_value = float("-inf")
+        for frame, value in zip(frames, values):
+            try:
+                frame_number = float(frame)
+                shape_value = float(value)
+            except (TypeError, ValueError):
+                continue
+            _append_channel_value(channels, shape_key_name, frame_number, shape_value)
+            written += 1
+            minimum_value = min(minimum_value, shape_value)
+            maximum_value = max(maximum_value, shape_value)
+        if written:
+            key_block = key_blocks[shape_key_name]
+            key_block.slider_min = min(key_block.slider_min, minimum_value)
+            key_block.slider_max = max(key_block.slider_max, maximum_value)
+            merged_channels += 1
+            merged_keyframes += written
+
+    if missing_names:
+        preview = ", ".join(missing_names[:8])
+        if len(missing_names) > 8:
+            preview += " ..."
+        print(f"警告: 目标乐器 {instrument.name} 上缺少推弦 shape key: {preview}")
+
+    return merged_channels, merged_keyframes
+
+
 def _write_shape_key_channels(instrument, channels: dict) -> int:
     """把合并后的通道表一次写进目标乐器的 shape key 动作（所有通道共用一条动作）。"""
     if not channels:
@@ -352,15 +432,17 @@ def _write_is_vib_animation(instrument, frames, values) -> None:
 
 
 def animate_string(string_recorder: str, vibrato_shape_key_file: str = "",
-                   suffix: str = "", instrument=None) -> dict:
-    """把弦振动与摇把形变合成一份，一次写入目标乐器的 shape key 动画。
+                   bend_shape_key_file: str = "", suffix: str = "",
+                   instrument=None) -> dict:
+    """把弦振动、摇把与推弦形变合成一份，一次写入目标乐器的 shape key 动画。
 
     目标乐器取 MusicDoll 的「目标乐器」属性（场景 md_target_instrument，或演奏者
-    登记的 target_instrument）：弦与摇把的 shape key 都位于这个物体上，不再按
+    登记的 target_instrument）：弦、摇把与推弦的 shape key 都位于这个物体上，不再按
     shape key 名字满场景找物体。
 
     返回统计字典：`{"shape_keys": 通道数, "keyframes": 关键帧总数,
-    "vibrato_frames": 摇把帧数, "unmatched_events": 没对上 shape key 的弦事件数}`。
+    "vibrato_frames": 摇把帧数, "bend_channels": 推弦通道数,
+    "bend_keyframes": 推弦关键帧数, "unmatched_events": 没对上 shape key 的弦事件数}`。
     """
     target_instrument = _resolve_instrument(suffix, instrument)
     if target_instrument is None:
@@ -377,36 +459,41 @@ def animate_string(string_recorder: str, vibrato_shape_key_file: str = "",
     # 第二步：摇把 → 并进同一张通道表
     vibrato_frames = _merge_vibrato_channels(
         target_instrument, channels, vibrato_shape_key_file)
-    # 第三步：一次写入（弦与摇把共用同一条动作）
+    # 第三步：推弦 → 并进同一张通道表
+    bend_channels, bend_keyframes = _merge_bend_channels(
+        target_instrument, channels, bend_shape_key_file)
+    # 第四步：一次写入（弦、摇把与推弦共用同一条动作）
     written_keyframes = _write_shape_key_channels(target_instrument, channels)
     _write_is_vib_animation(target_instrument, is_vib_frames, is_vib_values)
 
-    print("\n=== 弦与摇把动画写入统计 ===")
+    print("\n=== 弦、摇把与推弦动画写入统计 ===")
     print(f"目标乐器: {target_instrument.name}")
     print(f"通道: {len(channels)} 个；关键帧: {written_keyframes} 个"
-          f"（摇把 {vibrato_frames} 帧）")
+          f"（摇把 {vibrato_frames} 帧、推弦 {bend_channels} 个通道 / {bend_keyframes} 帧）")
     if unmatched_events:
         print(f"没对上 shape key 的弦事件: {unmatched_events} 条")
 
     if not written_keyframes:
         print("警告: 没有写入任何 shape key 关键帧，弦动画未生成！")
         print("可能原因: ① 弦振动文件为空；"
-              "② 乐器上还没有弦 / 摇把的 shape key；"
+              "② 乐器上还没有弦 / 摇把 / 推弦的 shape key；"
               "③ shape key 名字与文件里的不一致（当前后缀: "
               + (suffix or "（空）") + "）。")
     else:
-        print(f"弦与摇把动画已成功从 {string_recorder} 生成")
+        print(f"弦、摇把与推弦动画已成功从 {string_recorder} 生成")
 
     return {
         "shape_keys": len(channels),
         "keyframes": written_keyframes,
         "vibrato_frames": vibrato_frames,
+        "bend_channels": bend_channels,
+        "bend_keyframes": bend_keyframes,
         "unmatched_events": unmatched_events,
     }
 
 
 def clear_string_animation(instrument=None, suffix: str = "") -> list:
-    """清除目标乐器上弦与摇把的 shape key 动画（保留 shape key 本身与驱动器）。
+    """清除目标乐器上弦、摇把与推弦的 shape key 动画（保留 shape key 本身与驱动器）。
 
     返回被清理的物体名（找不到目标乐器时为空列表）。
     """
