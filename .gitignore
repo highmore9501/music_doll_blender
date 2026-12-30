@@ -5,6 +5,8 @@ docs/*
 # 只忽略仓库根目录的 scripts/（那一份是本机部署用、不入库）；
 # 技能包里的 scripts/（skills/music-doll-rig/scripts/）是要随插件发布的，不能一起忽略。
 /scripts/
+# 本机目录生成脚本与数据（生成物在仓库根目录，单独入库）
+/tool/
 music_doll_blender.zip
 temp/
 skills/music-doll-assemble-in-unreal/scripts/results/
