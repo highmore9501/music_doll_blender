@@ -164,70 +164,78 @@ def main():
     exported = []
     bake_deviations = {}
 
-    # 骨骼网格：骨架进 REST 再导，导出的是绑定姿势而不是当前帧的姿势
-    armature_obj.data.pose_position = "REST"
-    bpy.context.view_layer.update()
+    # 导出骨架前先临时禁用人物身上所有约束（物体约束 + 骨骼约束），导出结束后恢复原状态。
+    # 骨架的约束若有依赖循环，直接切 REST 可能让导出器读到的原始骨架缓存留着旧姿态；
+    # 约束全部禁用后先更新一次视图层（还是 POSE），再切 REST，原始骨架的缓存才会真正归位。
+    muted_constraints = fbx_common.mute_all_constraints(scene)
+    print(f"  导出前临时禁用 {len(muted_constraints)} 个约束（物体 + 骨骼），导出结束后恢复")
+    try:
+        bpy.context.view_layer.update()
+        armature_obj.data.pose_position = "REST"
+        bpy.context.view_layer.update()
 
-    for unit in plan["units"]:
-        filepath = os.path.join(out_dir, unit["file"])
-        if unit.get("armature"):
-            meshes = [bpy.data.objects[record["object"]] for record in unit["meshes"]]
-            size = fbx_common.export_objects([armature_obj] + meshes, filepath)
-            print(
-                f"  导出 {unit['file']}：骨架 + {len(meshes)} 个网格，"
-                f"{size / 1024 / 1024:.2f} MB（rest 姿势）"
-            )
-        elif unit.get("root_bone"):
-            record = unit["meshes"][0]
-            source_obj = bpy.data.objects[record["object"]]
-            bake_matrix = fbx_common.load_bake_matrix(record["bake_matrix"])
-            duplicate, deviation = fbx_common.bake_duplicate(source_obj, bake_matrix)
-            bake_deviations[record["object"]] = deviation
-            bone_armature = None
-            try:
-                if deviation > fbx_common.BAKE_TOLERANCE_UNITS:
-                    raise RuntimeError(
-                        f"{record['object']} 烘焙自检失败：顶点偏差 {deviation * millimetres:.4f} mm"
-                        f"（上限 {fbx_common.BAKE_TOLERANCE_UNITS * millimetres:.4f} mm）"
-                    )
-                bone_armature = fbx_common.create_root_bone_armature(unit["root_bone"])
-                fbx_common.skin_to_root_bone(duplicate, bone_armature, unit["root_bone"])
-                size = fbx_common.export_objects([bone_armature, duplicate], filepath)
-            finally:
-                fbx_common.drop_duplicate(duplicate, source_obj)
-                fbx_common.remove_object(bone_armature)
-            print(
-                f"  导出 {unit['file']}：{record['object']} + 一根根骨 {unit['root_bone']}，"
-                f"{size / 1024:.0f} KB，烘焙偏差 {deviation * millimetres:.5f} mm"
-            )
-        else:
-            record = unit["meshes"][0]
-            source_obj = bpy.data.objects[record["object"]]
-            bake_matrix = fbx_common.load_bake_matrix(record["bake_matrix"])
-            duplicate, deviation = fbx_common.bake_duplicate(source_obj, bake_matrix)
-            bake_deviations[record["object"]] = deviation
-            try:
-                if deviation > fbx_common.BAKE_TOLERANCE_UNITS:
-                    raise RuntimeError(
-                        f"{record['object']} 烘焙自检失败：顶点偏差 {deviation * millimetres:.4f} mm"
-                        f"（上限 {fbx_common.BAKE_TOLERANCE_UNITS * millimetres:.4f} mm）"
-                    )
-                size = fbx_common.export_objects([duplicate], filepath)
-            finally:
-                fbx_common.drop_duplicate(duplicate, source_obj)
-            print(
-                f"  导出 {unit['file']}：{record['object']}，{size / 1024:.0f} KB，"
-                f"烘焙偏差 {deviation * millimetres:.5f} mm"
-            )
+        for unit in plan["units"]:
+            filepath = os.path.join(out_dir, unit["file"])
+            if unit.get("armature"):
+                meshes = [bpy.data.objects[record["object"]] for record in unit["meshes"]]
+                size = fbx_common.export_objects([armature_obj] + meshes, filepath)
+                print(
+                    f"  导出 {unit['file']}：骨架 + {len(meshes)} 个网格，"
+                    f"{size / 1024 / 1024:.2f} MB（rest 姿势，约束已临时禁用）"
+                )
+            elif unit.get("root_bone"):
+                record = unit["meshes"][0]
+                source_obj = bpy.data.objects[record["object"]]
+                bake_matrix = fbx_common.load_bake_matrix(record["bake_matrix"])
+                duplicate, deviation = fbx_common.bake_duplicate(source_obj, bake_matrix)
+                bake_deviations[record["object"]] = deviation
+                bone_armature = None
+                try:
+                    if deviation > fbx_common.BAKE_TOLERANCE_UNITS:
+                        raise RuntimeError(
+                            f"{record['object']} 烘焙自检失败：顶点偏差 {deviation * millimetres:.4f} mm"
+                            f"（上限 {fbx_common.BAKE_TOLERANCE_UNITS * millimetres:.4f} mm）"
+                        )
+                    bone_armature = fbx_common.create_root_bone_armature(unit["root_bone"])
+                    fbx_common.skin_to_root_bone(duplicate, bone_armature, unit["root_bone"])
+                    size = fbx_common.export_objects([bone_armature, duplicate], filepath)
+                finally:
+                    fbx_common.drop_duplicate(duplicate, source_obj)
+                    fbx_common.remove_object(bone_armature)
+                print(
+                    f"  导出 {unit['file']}：{record['object']} + 一根根骨 {unit['root_bone']}，"
+                    f"{size / 1024:.0f} KB，烘焙偏差 {deviation * millimetres:.5f} mm"
+                )
+            else:
+                record = unit["meshes"][0]
+                source_obj = bpy.data.objects[record["object"]]
+                bake_matrix = fbx_common.load_bake_matrix(record["bake_matrix"])
+                duplicate, deviation = fbx_common.bake_duplicate(source_obj, bake_matrix)
+                bake_deviations[record["object"]] = deviation
+                try:
+                    if deviation > fbx_common.BAKE_TOLERANCE_UNITS:
+                        raise RuntimeError(
+                            f"{record['object']} 烘焙自检失败：顶点偏差 {deviation * millimetres:.4f} mm"
+                            f"（上限 {fbx_common.BAKE_TOLERANCE_UNITS * millimetres:.4f} mm）"
+                        )
+                    size = fbx_common.export_objects([duplicate], filepath)
+                finally:
+                    fbx_common.drop_duplicate(duplicate, source_obj)
+                print(
+                    f"  导出 {unit['file']}：{record['object']}，{size / 1024:.0f} KB，"
+                    f"烘焙偏差 {deviation * millimetres:.5f} mm"
+                )
 
-        exported.append({
-            "unit": unit,
-            "path": filepath,
-            "bytes": os.path.getsize(filepath),
-            "sha256": fbx_common.file_digest(filepath),
-        })
-
-    armature_obj.data.pose_position = plan["armature"]["original_pose_position"]
+            exported.append({
+                "unit": unit,
+                "path": filepath,
+                "bytes": os.path.getsize(filepath),
+                "sha256": fbx_common.file_digest(filepath),
+            })
+    finally:
+        armature_obj.data.pose_position = plan["armature"]["original_pose_position"]
+        fbx_common.restore_constraint_mutes(muted_constraints)
+        bpy.context.view_layer.update()
 
     # ---- 控制体系（约束）清单：Unreal 的 Control Rig 要按它复现，不是照抄别的乐手 ----
     rig_spec = fbx_rigspec.collect(armature_obj, {})

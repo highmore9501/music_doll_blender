@@ -1248,6 +1248,34 @@ def remove_object(object_ref):
             bpy.data.meshes.remove(data_block)
 
 
+def mute_all_constraints(scene):
+    """临时禁用场景里所有物体约束和骨骼约束，返回每个约束原来的 mute 状态。
+
+    导出骨架前必须做：骨架的约束如果有依赖循环，直接切 REST 可能让原始骨架的姿势缓存
+    留着旧姿态（求值副本已归位，但 FBX 导出器读的是原始骨架）。约束全部禁用后先更新一次
+    视图层（此时还是 POSE），再切 REST，原始骨架的缓存就会回到真正的 rest。
+    只改 mute，不删除约束，也不写回文件；导出结束（包括失败）必须用
+    restore_constraint_mutes 恢复。
+    """
+    records = []
+    for scene_obj in scene.objects:
+        for constraint in scene_obj.constraints:
+            records.append((constraint, bool(constraint.mute)))
+            constraint.mute = True
+        if scene_obj.type == "ARMATURE":
+            for pose_bone in scene_obj.pose.bones:
+                for constraint in pose_bone.constraints:
+                    records.append((constraint, bool(constraint.mute)))
+                    constraint.mute = True
+    return records
+
+
+def restore_constraint_mutes(records):
+    """按记录恢复约束原来的 mute 状态（倒序恢复，避免恢复途中求值踩到半恢复状态）。"""
+    for constraint, original_mute in reversed(records):
+        constraint.mute = original_mute
+
+
 def export_objects(objects, filepath):
     if os.path.exists(filepath):
         os.remove(filepath)
