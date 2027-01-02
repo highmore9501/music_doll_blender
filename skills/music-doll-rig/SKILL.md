@@ -257,6 +257,46 @@ MMD 的腿经常同时长着两根脚趾骨。**哪一根算链条的下一节�
 控件对齐到这对 test、把 `MD_IK_upper` / `MD_Rot_upper` 的目标换成模块控件、再删掉 test 那对；
 老文件（本阶段没搭过链）则是它按同一套规矩从零补 —— 两边判据一致，不要各改一套。
 
+### 架子鼓（BeatBloom）的 upper_body 与左右肩部锚点
+
+架子鼓模块的 `setup_all_objects()` 会另外建一条肩部链，它和上面的头/颈链是两回事，**不要用
+`rig_upper.py` 去造，也不要自己重复建同名控件**：
+
+- `upper_body_<后缀>`：世界空间 Copy Location + Copy Rotation，跟随人物的上半身骨。
+- `left_shoulder_<后缀>` / `right_shoulder_<后缀>`：`upper_body` 的子级，固定锚点，放在左右肩关节。
+- `ext_left_shoulder_<后缀>` / `ext_right_shoulder_<后缀>`：`upper_body` 的子级，位置由同侧肩部锚点
+  与手掌 `H_L` / `H_R` 的中点决定，不录制。
+- `HP_L_<后缀>` / `HP_R_<后缀>`：挂在对应的 `ext_*_shoulder` 下，继续作为手臂 IK 的极向量；
+  它只在导出/导入时记录一次位置，不进入任何击打状态。
+
+**这几根骨必须现场识别，不能按固定名字套。** 不同模型的骨名、层级和左右命名都不一样：
+
+- `upper_body` 要跟的是**能带动胸廓和肩带的那根上半身骨**。MMD 常见是 `上半身2`，没有就用
+  `上半身`；其它骨架可能是 `spine.002`、`chest`、`upperChest` 一类。判断时看锁骨/肩骨和手臂链
+  挂在哪根躯干骨上，再看旋转它时胸、肩、袖子是否一起动。不要用颈骨、头骨、骨盆或腿骨。
+- `left_shoulder` / `right_shoulder` 要放在**左右肩关节的旋转中心**：通常是上臂骨（MMD `腕.L/R`）
+  的 head；如果模型有锁骨/肩骨（MMD `肩.L/R`），通常就是它的 tail。它不是手肘、不是手掌，也不是
+  肩部网格表面的某一点。用 rest 姿势下的位置，不要用摆姿势后的位置。
+- 左右不要只靠名字里的 `L` / `R` 硬猜；按骨架的左右侧和手臂链确认。模型左右命名反了或没有
+  `L/R` 时，按实际手臂链归属。
+
+落到 Blender 文件里：
+
+1. 先用 `music-doll-instrument-controls` 跑完 BeatBloom 的 `setup_all_objects()`。
+2. 打开 `upper_body_<后缀>` 的两个跟随约束，确认 `target` / `subtarget` 指向上面识别出的上半身骨，
+   空间为 WORLD/WORLD。
+3. 打开 `left_shoulder_<后缀>` / `right_shoulder_<后缀>`，确认它们是 `upper_body` 的子级，且本地
+   位置等于识别出的肩关节在 `upper_body` rest 空间里的位置。模块按默认骨名没摆对时，直接改这两个
+   锚点的本地位置；不要新建同名控件。
+4. `ext_*_shoulder` 的驱动、0.5 的 Copy Location 和指向 `upper_body` 的 Locked Track 由模块维护；
+   只要锚点和 `upper_body` 对了，它们就跟着对。不要手改驱动表达式。
+5. `HP_*` 只挂在对应 ext 下。它的局部位置就是固定极向量位置；不要在击打状态里再保存 HP。
+
+验收至少看四件事：rest 下记录 HP 世界位置，Setup 前后和导出/导入前后保持不变；转动上半身骨，
+`upper_body` 和两个 shoulder 跟着走；动同侧手掌，`ext_shoulder` 落在肩部锚点与手掌中点；HP 仍挂在
+ext 下，且动画不会再给 HP 写关键帧。只看了结构、没在 Blender 里实际动过这些骨时，交接里要写明
+“未做运行时/视觉验证”。
+
 ### 标定的判据：rest 关节位移最小
 
 把头部控制器摆在链条末端（= 颈的尾端 = 头骨的 joint）不动，扫 `pole_angle` 一圈，
@@ -683,5 +723,4 @@ Rigify 是 `spine.003 / neck / head`，英文关键词那条分支应该能认�
 `rig_verify.py` 也多了一条「控制器父子关系无逆」的断言。乐器阶段的成品反而是干净的（0 处），
 因为它们不保留变换地挂父级、test 控件在导出前就删了。修法见上面
 「父子关系：只能无逆地挂」那一节。
-
 

@@ -18,7 +18,7 @@ import bmesh  # type: ignore
 import mathutils  # type: ignore
 from mathutils import Vector  # type: ignore
 
-from ...common import performer_utils
+from ...common import object_utils, performer_utils
 
 
 _STRING_NAME_RE = re.compile(r"^string(\d+)")
@@ -32,14 +32,8 @@ def _string_index_from_name(obj_name: str):
 
 
 def _set_parent_keep_world_transform(obj, target_parent) -> None:
-    """把对象设置为 target_parent 子级，并保持世界坐标不变。"""
-    world_matrix = obj.matrix_world.copy()
-    obj.parent = target_parent
-    if target_parent is not None:
-        obj.matrix_parent_inverse = target_parent.matrix_world.inverted()
-    else:
-        obj.matrix_parent_inverse.identity()
-    obj.matrix_world = world_matrix
+    """把对象设置为 target_parent 子级，保持世界坐标不变且父级逆矩阵为单位阵。"""
+    object_utils.reparent_preserve_world(target_parent, obj)
 
 
 def _infer_suffix_from_object(obj) -> str:

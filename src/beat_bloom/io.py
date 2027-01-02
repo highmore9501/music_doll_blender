@@ -7,6 +7,8 @@
                    鼓组给这颗组件声明了该打法时 →
                      <component>#<technique>_<state>_<ctrl_short>
   MAPPING_HELPERS → Middle_Hand_A/B/C/D、Head_Control_A/B/C/D、Left_Hand_A/B/C/D、Right_Hand_A/B/C/D
+
+HP_L / HP_R 只在 other_controllers 里各输出一次当前位置，不进入状态记录器。
 """
 
 import json
@@ -23,10 +25,11 @@ from .state import (
     STATE_NAMES,
     _get_state,
     _set_state,
+    clean_legacy_pivots,
     component_techniques,
     ensure_component_techniques,
 )
-from .enums import HAND_LIMBS
+from .enums import HAND_LIMBS, HAND_PIVOT_SHORTS
 
 
 # 双手全部手指（含拇指）的 IK 末端控件：Unreal 导入时只写 Current，
@@ -127,6 +130,7 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
     _pos = io_utils.to_unreal_position if for_unreal else (lambda p: p)
     _rot = io_utils.to_unreal_rotation if for_unreal else (lambda r: r)
 
+    clean_legacy_pivots(skeleton)
     state_data = _get_state(skeleton)
     suffix = performer_utils.suffix_from_object(skeleton) or ""
     cfg = BeatBloomConfig(performer_suffix=suffix)
@@ -149,6 +153,8 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
                 if not isinstance(ctrl_map, dict):
                     continue
                 for short, ctrl_data in ctrl_map.items():
+                    if short in HAND_PIVOT_SHORTS:
+                        continue
                     if short == "Head_Control":
                         key = f"{prefix}_{state_name}_Head_Control"
                         recorder_info[key] = {
@@ -165,9 +171,7 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
     rest_map = state_data.get("rest", {})
     _REST_KEY_MAP = {
         "H_L":          "H_Rest_L",
-        "HP_L":         "HP_Rest_L",
         "H_R":          "H_Rest_R",
-        "HP_R":         "HP_Rest_R",
     }
     for short, flat_key in _REST_KEY_MAP.items():
         if short in rest_map:
@@ -232,6 +236,18 @@ def export_drummer(file_path: str, skeleton, drumkit_dict: dict,
         other_controllers[short] = {
             "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
         }
+
+    hand_pivot_found = 0
+    for short in HAND_PIVOT_SHORTS:
+        obj = cfg.obj(short)
+        if obj is None:
+            print(f"  • 手部轴点控件 {cfg.obj_name(short)} 不存在，跳过")
+            continue
+        other_controllers[short] = {
+            "location": _pos([obj.location.x, obj.location.y, obj.location.z]),
+        }
+        hand_pivot_found += 1
+    print(f"  • 手部轴点控件：{hand_pivot_found}/{len(HAND_PIVOT_SHORTS)} 个")
 
     for short in cfg.stick_controllers.values():
         obj = cfg.obj(short)
@@ -352,6 +368,7 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
     recorder_info = import_data["RECORDER_INFO"]
     mapping_helpers_in = import_data["MAPPING_HELPERS"]
 
+    clean_legacy_pivots(skeleton)
     state_data = _get_state(skeleton)
 
     all_components = (drumkit_dict.get("components", [])
@@ -359,15 +376,17 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
     component_names = {c["name"] for c in all_components}
 
     # 解析 RECORDER_INFO
+    ignored_legacy_pivots = 0
     for flat_key, ctrl_data in recorder_info.items():
         # rest 状态（固定键）
         rest_reverse = {
             "H_Rest_L":          ("rest", "H_L"),
-            "HP_Rest_L":         ("rest", "HP_L"),
             "H_Rest_R":          ("rest", "H_R"),
-            "HP_Rest_R":         ("rest", "HP_R"),
             "Head_Control_Rest": ("rest", "Head_Control"),
         }
+        if flat_key in ("HP_Rest_L", "HP_Rest_R"):
+            ignored_legacy_pivots += 1
+            continue
         if flat_key in rest_reverse:
             section, short = rest_reverse[flat_key]
             rest_entry = state_data.setdefault(section, {})
@@ -387,6 +406,9 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
             continue
 
         comp_name, technique_id, state_name, short = parsed
+        if short in HAND_PIVOT_SHORTS:
+            ignored_legacy_pivots += 1
+            continue
         techniques = ensure_component_techniques(state_data, comp_name)
         technique_entry = techniques.setdefault(technique_id, {POSES_KEY: {}})
         poses = technique_entry.setdefault(POSES_KEY, {})
@@ -400,6 +422,8 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
                 "location": ctrl_data.get("location", [0, 0, 0]),
                 "rotation": ctrl_data.get("rotation_quaternion", [1, 0, 0, 0]),
             }
+    if ignored_legacy_pivots:
+        print(f"  • 已忽略旧文件里的 {ignored_legacy_pivots} 条逐状态 HP 记录")
 
     # 解析 MAPPING_HELPERS
     helpers = state_data.setdefault("mapping_helpers", {})
@@ -461,7 +485,10 @@ def import_drummer(file_path: str, skeleton, drumkit_dict: dict) -> None:
                      for finger_short in cfg.finger_shorts_for_hand(hand)]
     head_shorts = {ext_utils.head_recorder_short(finger_short)
                    for finger_short in finger_shorts}
-    position_only_shorts = set(OTHER_POSITION_SHORTS) | foot_pole_shorts | head_shorts
+    position_only_shorts = (
+        set(OTHER_POSITION_SHORTS) | set(HAND_PIVOT_SHORTS)
+        | foot_pole_shorts | head_shorts
+    )
     other_applied = 0
     for short, info in other_data.items():
         if short in stick_shorts:

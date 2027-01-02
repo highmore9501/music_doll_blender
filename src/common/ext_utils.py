@@ -325,9 +325,7 @@ def add_finger_head_recorders(config, finger_shorts) -> int:
             full_name, "sphere", collection)
         if head_obj is None:
             continue
-        if head_obj.parent != palm_obj:
-            head_obj.parent = palm_obj
-        head_obj.matrix_parent_inverse.identity()
+        object_utils.parent_to(palm_obj, head_obj)
         head_obj.rotation_mode = "QUATERNION"
         head_obj.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
         head_obj.scale = (1.0, 1.0, 1.0)

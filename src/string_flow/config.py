@@ -317,10 +317,13 @@ class StringFlowConfig:
             pole_name = self.pole_short(finger_name)
             pole_obj = self.create_or_update_object(
                 self.obj_name(pole_name), ObjectType.CIRCLE_EMPTY, collection)
-            if pole_obj is not None and pole_obj.parent != ext_obj:
-                pole_obj.parent = ext_obj
-                pole_obj.location = (0, 0, 1.0)
-                print(f"  ✓ {pole_name} → {ext_name}")
+            if pole_obj is not None:
+                already_attached = (
+                    pole_obj.parent == ext_obj and pole_obj.parent_type == "OBJECT")
+                object_utils.parent_to(ext_obj, pole_obj)
+                if not already_attached:
+                    pole_obj.location = (0, 0, 1.0)
+                    print(f"  ✓ {pole_name} → {ext_name}")
 
     def add_ext_drivers(self) -> None:
         """为左右手 ext 辅助控件添加位置驱动 +「+X 轴指向手掌」约束（幂等）
@@ -623,6 +626,9 @@ class StringFlowConfig:
 
         # 演奏者根 <缩写>_<名称>（挂接骨骼 / controller_root；乐器不挂根）
         self._organize_performer_root()
+        # 旧文件可能残留“保留变换”式挂父级；重跑 Setup 时统一折回真局部值
+        addons_collection = self._get_addons_collection()
+        object_utils.normalize_parent_inverses(addons_collection)
         return True
 
     # ── 演奏者结构与根 ───────────────────────────────────────
@@ -660,8 +666,7 @@ class StringFlowConfig:
         for child in list(skeleton.children):
             if child.type == 'MESH':
                 self.move_object_to_collection(child, body_coll)
-                if child.parent != skeleton:
-                    child.parent = skeleton
+                object_utils.parent_to(skeleton, child)
         print(f"  ✓ 骨骼 {skeleton.name} 及其 Mesh 已归位到 {body_coll.name}")
 
     def _organize_instrument(self):

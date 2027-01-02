@@ -165,15 +165,15 @@ class HarpObjectManager(HarpConfig):
                 obj = object_utils.create_or_update_object(
                     self.obj_name(short), "sphere", str_pos_coll)
                 # 已存在的不重置 location，只确保父级正确
-                if pivot and obj.parent != pivot:
-                    obj.parent = pivot
+                if pivot:
+                    object_utils.parent_to(pivot, obj)
 
         marker_count = string_count * 2
         if double_string:
             left_row_obj = object_utils.create_or_update_object(
                 self.obj_name("s0end_L"), "sphere", str_pos_coll)
-            if pivot and left_row_obj.parent != pivot:
-                left_row_obj.parent = pivot
+            if pivot:
+                object_utils.parent_to(pivot, left_row_obj)
             marker_count += 1
 
         print(f"✓ 弦位置标记已就绪：{string_count} 根弦（{marker_count} 个标记）")
@@ -253,6 +253,8 @@ class HarpObjectManager(HarpConfig):
         self._setup_special_controllers()
         self.add_head_recorders()
         self._organize_performer_root()
+        # 旧文件可能残留“保留变换”式挂父级；重跑 Setup 时统一折回真局部值
+        object_utils.normalize_parent_inverses(addons)
         return True
 
     # ── 演奏者结构组织（同 fret_dance） ─────────────────────────

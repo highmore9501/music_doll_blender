@@ -518,12 +518,12 @@ class KeyRipple:
 
             finger_obj = bpy.data.objects.get(self.obj_name(controller_name))
             if finger_obj:
-                finger_obj.parent = palm_obj
+                object_utils.parent_to(palm_obj, finger_obj)
 
             ext_obj = bpy.data.objects.get(
                 self.obj_name(f"ext_{controller_name}"))
             if ext_obj:
-                ext_obj.parent = palm_obj
+                object_utils.parent_to(palm_obj, ext_obj)
 
         # 手掌 → controller_root；HP/elbow/ext_elbow 由 add_elbow_controls 统一建链
         controller_root = self.obj("controller_root")
@@ -565,7 +565,7 @@ class KeyRipple:
         return self.add_elbow_controls()
 
     def _set_parent(self, child_name, parent_obj):
-        """将子控制器挂到指定父对象下（Blender 自动保持世界位置不变）"""
+        """将子控制器挂到指定父对象下，父级逆矩阵归零（本地坐标即局部坐标）。"""
         full_child = self.obj_name(child_name)
         if parent_obj is None:
             print(f"  • 父对象不存在，跳过 {full_child} 的父子设置")
@@ -574,8 +574,7 @@ class KeyRipple:
         if obj is None:
             print(f"  • 控制器 {full_child} 不存在，跳过父子设置")
             return
-        if obj.parent != parent_obj:
-            obj.parent = parent_obj
+        object_utils.parent_to(parent_obj, obj)
         print(f"  ✓ {full_child} → {parent_obj.name}")
 
     def add_mid_hand_driver(self, mid_hand_obj):
@@ -615,7 +614,7 @@ class KeyRipple:
 
     def set_look_at_parent(self, look_at_obj, mid_hand_obj):
         """将 Look_At 设为 Mid_Hand 的子级"""
-        look_at_obj.parent = mid_hand_obj
+        object_utils.parent_to(mid_hand_obj, look_at_obj)
         look_at_obj.location = (0, 0, 0)
         print(
             f"已将 {look_at_obj.name} 设为 {mid_hand_obj.name} 的子级，初始位置: [0, 0, 0]")
@@ -663,7 +662,7 @@ class KeyRipple:
                 bpy.ops.object.empty_add(type='CIRCLE', radius=0.1)
                 pole_target = bpy.context.active_object
                 pole_target.name = pole_target_name
-                pole_target.parent = ext_obj
+                object_utils.parent_to(ext_obj, pole_target)
                 pole_target.location = (0, 0, 1.0)
                 self.move_object_to_collection(pole_target, pole_collection)
                 print(
@@ -676,9 +675,11 @@ class KeyRipple:
                         pole_target, pole_collection)
                     print(f"  • {pole_target_name} 已归入 {pole_collection.name}")
                 if pole_target.parent != ext_obj:
-                    pole_target.parent = ext_obj
+                    object_utils.parent_to(ext_obj, pole_target)
                     print(f"  • {pole_target_name} 已重新绑定到 {ext_name} 下方")
                 else:
+                    # 父级没变也要归零历史父级逆矩阵，保证本地坐标是真局部值
+                    object_utils.parent_to(ext_obj, pole_target)
                     print(f"  • {pole_target_name} 已存在且绑定正确，跳过")
 
     def add_ext_drivers(self):
@@ -737,6 +738,8 @@ class KeyRipple:
 
         # 演奏者根 <缩写>_<名称>（挂接骨骼 / controller_root；乐器不挂根）
         self._organize_performer_root()
+        # 旧文件可能残留“保留变换”式挂父级；重跑 Setup 时统一折回真局部值
+        object_utils.normalize_parent_inverses(addons_collection)
 
         # 打印未使用的控件名称
         if self.pre_obj_names:
@@ -782,8 +785,7 @@ class KeyRipple:
         for child in list(skeleton.children):
             if child.type == 'MESH':
                 self.move_object_to_collection(child, body_coll)
-                if child.parent != skeleton:
-                    child.parent = skeleton
+                object_utils.parent_to(skeleton, child)
         print(f"  ✓ 骨骼 {skeleton.name} 及其 Mesh 已归位到 {body_coll.name}")
 
     def _organize_instrument(self):

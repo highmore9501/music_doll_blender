@@ -71,8 +71,7 @@ class BlenderObjectManager:
         for child in list(skeleton.children):
             if child.type == 'MESH':
                 self.move_object_to_collection(child, body_coll)
-                if child.parent != skeleton:
-                    child.parent = skeleton
+                object_utils.parent_to(skeleton, child)
         print(f"  ✓ 骨骼 {skeleton.name} 及其 Mesh 已归位到 {body_coll.name}")
 
     def _organize_instrument(self):
@@ -226,11 +225,10 @@ class BlenderObjectManager:
         print("  ✓ 控制器父子层级设置完成")
 
     def _set_parent(self, child_name, parent_obj):
-        """将子控制器挂到指定父对象下
+        """将子控制器挂到指定父对象下，父级逆矩阵归零（本地坐标即局部坐标）。
 
-        注意：Blender 的 `obj.parent = x` **不保持世界位置**（局部坐标原样不动），
-        所以改了父级的控件会在视口里跳一下。重新导入迁移后的角色数据、再"加载右手状态"
-        就回到原位。
+        新挂父级时保留本地 transform（与 Blender 不带 Keep Transform 的 Object
+        父级同义）；已挂在同一父级下时，把历史遗留的父级逆矩阵折回本地变换。
         """
         full_child = self.obj_name(child_name)
         if parent_obj is None:
@@ -240,8 +238,7 @@ class BlenderObjectManager:
         if obj is None:
             print(f"  • 控制器 {full_child} 不存在，跳过父子设置")
             return
-        if obj.parent != parent_obj:
-            obj.parent = parent_obj
+        object_utils.parent_to(parent_obj, obj)
         print(f"  ✓ {full_child} → {parent_obj.name}")
 
     # ── ext 辅助控件与 pole ───────────────────────────────────
@@ -276,8 +273,8 @@ class BlenderObjectManager:
                     ext_obj = self.create_or_update_object(
                         ext_name, "sphere", collection, scale=0.7)
                     finger_obj = self.obj(finger_name)
-                    if finger_obj and finger_obj.parent and ext_obj.parent != finger_obj.parent:
-                        ext_obj.parent = finger_obj.parent
+                    if finger_obj and finger_obj.parent:
+                        object_utils.parent_to(finger_obj.parent, ext_obj)
 
                 # pole 宿主：借大拇指 ext 时挂 ext_T_R，其余挂自己的 ext
                 if borrows_thumb_ext:
@@ -297,8 +294,8 @@ class BlenderObjectManager:
                 if pole_obj:
                     if pole_host is None:
                         print(f"  • 找不到 {pole_host_name}，{pole_name} 暂不设置父级")
-                    elif pole_obj.parent != pole_host:
-                        pole_obj.parent = pole_host
+                    else:
+                        object_utils.parent_to(pole_host, pole_obj)
                     pole_obj.location = (0, 0, 1.0)
                     print(f"  ✓ {pole_name} → {pole_host_name}")
 
@@ -488,6 +485,8 @@ class BlenderObjectManager:
 
         # 创建演奏者根 <缩写>_<名称>，挂接骨骼 / controller_root（乐器不挂根）
         self._organize_performer_root()
+        # 旧文件可能残留“保留变换”式挂父级；重跑 Setup 时统一折回真局部值
+        object_utils.normalize_parent_inverses(addons_collection)
 
         # 打印未使用的控件名称
         if self.pre_obj_names:
@@ -732,8 +731,8 @@ class BlenderObjectManager:
             suffix, "Body", parent=performer.collection)
         for obj in [skel] + self._collect_meshes(skel):
             self.move_object_to_collection(obj, body_coll)
-            if obj != skel and obj.parent != skel:
-                obj.parent = skel
+            if obj != skel:
+                object_utils.parent_to(skel, obj)
         print(f"  [C] Body -> {body_coll.name}（骨骼+Mesh 已归位）")
 
         # 4b) 乐器物体归位到 Instruments_<后缀>

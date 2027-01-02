@@ -36,10 +36,13 @@ JSON 结构（组件 → 打法 → 状态 → 控件）：
 某颗鼓只有一种打法时，读老结构（组件下直接是状态键）也等价于一条 `default`。
 
 控制器键的保存范围：只录本次击打声明的那条肢体
-  right_hand → H_R / HP_R  + Head_Control
-  left_hand  → H_L / HP_L  + Head_Control
+  right_hand → H_R + Head_Control
+  left_hand  → H_L + Head_Control
   right_foot → F_R
   left_foot  → F_L
+
+HP_L / HP_R 是固定极向量，不在状态里保存；它们只在 .drummer 导出/导入时
+各记录一次当前位置（放在 other_controllers）。
 """
 
 import json
@@ -47,7 +50,7 @@ import json
 import bpy  # type: ignore
 
 from ..common import performer_utils as _pu
-from .enums import LIMB_CONTROLLERS, HAND_LIMBS
+from .enums import HAND_LIMBS, HAND_PIVOT_SHORTS, LIMB_CONTROLLERS
 
 STATE_KEY = "beat_bloom_state_data"
 
@@ -95,15 +98,14 @@ def _set_state(skeleton, data: dict) -> None:
 
 
 def cleanup_legacy_state(skeleton) -> int:
-    """清理旧版 split-rotation 残留键，返回实际删除数量。"""
+    """清理旧版 split-rotation 残留键与旧 HP 状态记录，返回实际删除数量。"""
     if skeleton is None:
         return 0
 
+    cleaned = clean_legacy_pivots(skeleton)
     data = _get_state(skeleton)
     if not data:
-        return 0
-
-    cleaned = 0
+        return cleaned
 
     for section_name, section_value in list(data.items()):
         if not isinstance(section_value, dict):
@@ -233,6 +235,45 @@ def technique_poses(state_data: dict, component_name: str, technique_id: str) ->
     return poses if isinstance(poses, dict) else {}
 
 
+def clean_legacy_pivots(skeleton) -> int:
+    """从击打状态与 rest 中删除旧的 HP_L / HP_R 位置记录。"""
+    if skeleton is None:
+        return 0
+    data = _get_state(skeleton)
+    if not data:
+        return 0
+
+    removed_count = 0
+    rest_data = data.get("rest")
+    if isinstance(rest_data, dict):
+        for short_name in HAND_PIVOT_SHORTS:
+            if short_name in rest_data:
+                del rest_data[short_name]
+                removed_count += 1
+
+    for component_name in list(data.keys()):
+        if component_name in ("rest", "mapping_helpers"):
+            continue
+        techniques = component_techniques(data, component_name)
+        for technique_data in techniques.values():
+            if not isinstance(technique_data, dict):
+                continue
+            poses = technique_data.get(POSES_KEY)
+            if not isinstance(poses, dict):
+                continue
+            for state_data in poses.values():
+                if not isinstance(state_data, dict):
+                    continue
+                for short_name in HAND_PIVOT_SHORTS:
+                    if short_name in state_data:
+                        del state_data[short_name]
+                        removed_count += 1
+
+    if removed_count:
+        _set_state(skeleton, data)
+    return removed_count
+
+
 # ── 辅助：这条打法要录哪些控件 ────────────────────────────────
 
 def technique_limb_override(drumkit_dict: dict, component_name: str,
@@ -297,6 +338,7 @@ def save_state(suffix: str, component_name: str, limb: str, technique_id: str,
             recording_limbs.append(override_limb)
     ctrl_shorts, has_head = control_shorts_for_limbs(recording_limbs)
 
+    clean_legacy_pivots(skeleton)
     data = _get_state(skeleton)
     techniques = ensure_component_techniques(data, component_name)
     technique_data = techniques.setdefault(technique_id, {POSES_KEY: {}})
@@ -317,6 +359,7 @@ def save_state(suffix: str, component_name: str, limb: str, technique_id: str,
 def load_state(suffix: str, component_name: str, technique_id: str,
                state_name: str, skeleton) -> bool:
     """从骨骼 JSON 加载某条打法的某个状态到控件；返回是否成功"""
+    clean_legacy_pivots(skeleton)
     data = _get_state(skeleton)
     state_data = technique_poses(data, component_name, technique_id).get(state_name)
     if state_data is None:
@@ -324,6 +367,8 @@ def load_state(suffix: str, component_name: str, technique_id: str,
         return False
 
     for short, ctrl_data in state_data.items():
+        if short in HAND_PIVOT_SHORTS:
+            continue
         if short == "Head_Control":
             loc = ctrl_data.get("location", [0.0, 0.0, 0.0])
             _write_ctrl_location(suffix, "Head_Control", loc)
@@ -335,9 +380,10 @@ def load_state(suffix: str, component_name: str, technique_id: str,
 
 
 def save_rest_state(suffix: str, skeleton) -> None:
-    """保存手部休息状态（H_L/HP_L + R 系列 + Head_Control）"""
-    rest_shorts = ["H_L", "HP_L", "H_R", "HP_R"]
+    """保存手部休息状态（H_L/H_R + Head_Control）"""
+    rest_shorts = ["H_L", "H_R"]
 
+    clean_legacy_pivots(skeleton)
     data = _get_state(skeleton)
     rest_data = data.setdefault("rest", {})
 
@@ -352,6 +398,7 @@ def save_rest_state(suffix: str, skeleton) -> None:
 
 def load_rest_state(suffix: str, skeleton) -> bool:
     """从骨骼 JSON 加载 rest 状态到控件；返回是否成功"""
+    clean_legacy_pivots(skeleton)
     data = _get_state(skeleton)
     rest_data = data.get("rest")
     if rest_data is None:
@@ -361,6 +408,8 @@ def load_rest_state(suffix: str, skeleton) -> bool:
     # 头部控制器只存位置
     location_only_shorts = ("Head_Control",)
     for short, ctrl_data in rest_data.items():
+        if short in HAND_PIVOT_SHORTS:
+            continue
         if short in location_only_shorts:
             loc = ctrl_data.get("location", [0.0, 0.0, 0.0])
             _write_ctrl_location(suffix, short, loc)

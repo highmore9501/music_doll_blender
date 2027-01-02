@@ -350,22 +350,23 @@ class BellowsConfig:
             for finger_short in self.finger_shorts(hand):
                 finger_obj = self.create_or_update_object(
                     self.obj_name(finger_short), "sphere", collection)
-                if finger_obj is not None and finger_obj.parent != palm_obj:
-                    finger_obj.parent = palm_obj
+                if finger_obj is not None:
+                    object_utils.parent_to(palm_obj, finger_obj)
 
                 ext_obj = self.create_or_update_object(
                     self.obj_name(self.ext_short(finger_short)), "sphere",
                     collection, scale=0.7)
-                if ext_obj is not None and ext_obj.parent != palm_obj:
-                    ext_obj.parent = palm_obj
+                if ext_obj is not None:
+                    object_utils.parent_to(palm_obj, ext_obj)
 
                 pole_obj = self.create_or_update_object(
                     self.obj_name(self.pole_short(finger_short)), "circle",
                     collection)
                 if pole_obj is None:
                     continue
-                if pole_obj.parent != ext_obj:
-                    pole_obj.parent = ext_obj
+                was_attached = pole_obj.parent == ext_obj
+                object_utils.parent_to(ext_obj, pole_obj)
+                if not was_attached:
                     pole_obj.location = (0.0, 0.0, 1.0)
 
         # 左手手背：背带曲线 Hook 的目标（挂左掌下，跟手走）。
@@ -375,11 +376,9 @@ class BellowsConfig:
         hand_back_obj = self.create_or_update_object(
             self.obj_name("hand_back"), "axes", left_hand_collection,
             scale=HAND_BACK_DISPLAY_SIZE)
-        if hand_back_obj is not None and palm_left is not None \
-                and hand_back_obj.parent != palm_left:
+        if hand_back_obj is not None and palm_left is not None:
             first_attach = hand_back_obj.parent is None
-            hand_back_obj.parent = palm_left
-            hand_back_obj.matrix_parent_inverse.identity()
+            object_utils.parent_to(palm_left, hand_back_obj)
             if first_attach:
                 object_utils.zero_local_transform(hand_back_obj)
 
@@ -424,8 +423,7 @@ class BellowsConfig:
         if obj is None:
             print(f"  • 控制器 {full_child} 不存在，跳过父子设置")
             return
-        if obj.parent != parent_obj:
-            obj.parent = parent_obj
+        object_utils.parent_to(parent_obj, obj)
         print(f"  ✓ {full_child} → {parent_obj.name}")
 
     def _setup_control_constraints(self) -> None:
@@ -540,8 +538,8 @@ class BellowsConfig:
             if parent_obj is None:
                 print(f"  • 骨骼跟随器 {self.obj_name(parent_short)} 不存在，"
                       f"{full_name} 暂不挂父级")
-            elif recorder_obj.parent != parent_obj:
-                recorder_obj.parent = parent_obj
+            else:
+                object_utils.parent_to(parent_obj, recorder_obj)
             if not already_exists:
                 recorder_obj.location = offset
                 created_count += 1
@@ -657,6 +655,8 @@ class BellowsConfig:
                   "在面板里保存属性后再点一次「设置所有对象」即可建键区记录器")
 
         self._organize_performer_root()
+        # 旧文件可能残留“保留变换”式挂父级；重跑 Setup 时统一折回真局部值
+        object_utils.normalize_parent_inverses(addons_collection)
 
         if self.pre_obj_names:
             print("\n未使用的控件:")
@@ -716,8 +716,7 @@ class BellowsConfig:
         for child in list(skeleton.children):
             if child.type == 'MESH':
                 self.move_object_to_collection(child, body_collection)
-                if child.parent != skeleton:
-                    child.parent = skeleton
+                object_utils.parent_to(skeleton, child)
         print(f"  ✓ 骨骼 {skeleton.name} 及其 Mesh 已归位到 {body_collection.name}")
 
     def _organize_instrument(self):

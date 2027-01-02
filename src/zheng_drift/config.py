@@ -212,15 +212,15 @@ class ZhengConfig:
                 continue
             for finger_name in finger_names:
                 finger_obj = self.obj(finger_name)
-                if finger_obj and finger_obj.parent != palm_obj:
-                    finger_obj.parent = palm_obj
+                if finger_obj:
+                    object_utils.parent_to(palm_obj, finger_obj)
                     print(f"  ✓ 设置父子关系：{finger_obj.name} → {palm_obj.name}")
                 ext_obj = self.create_or_update_object(
                     self.obj_name(
                         f"ext_{finger_name}"), ObjectType.SPHERE_EMPTY, collection,
                     scale=0.7)
-                if ext_obj.parent != palm_obj:
-                    ext_obj.parent = palm_obj
+                if ext_obj:
+                    object_utils.parent_to(palm_obj, ext_obj)
                     print(f"  ✓ 设置父子关系：{ext_obj.name} → {palm_obj.name}")
 
         # 手指极向量挂到对应 ext 控件下
@@ -235,8 +235,8 @@ class ZhengConfig:
         for pole_name, parent_name in finger_poles.items():
             pole_obj = self.obj(pole_name)
             parent_obj = self.obj(parent_name)
-            if pole_obj and parent_obj and pole_obj.parent != parent_obj:
-                pole_obj.parent = parent_obj
+            if pole_obj and parent_obj:
+                object_utils.parent_to(parent_obj, pole_obj)
                 print(f"  ✓ 设置父子关系：{pole_obj.name} → {parent_obj.name}")
 
         # 手掌/枢轴/双脚 → controller_root（其它控件最低以 controller_root 为父级；
@@ -250,7 +250,7 @@ class ZhengConfig:
         print("  ✓ 控制器添加完成")
 
     def _set_parent(self, child_name, parent_obj):
-        """将子控制器挂到指定父对象下（Blender 自动保持世界位置不变）"""
+        """将子控制器挂到指定父对象下，父级逆矩阵归零（本地坐标即局部坐标）。"""
         full_child = self.obj_name(child_name)
         if parent_obj is None:
             print(f"  • 父对象不存在，跳过 {full_child} 的父子设置")
@@ -259,8 +259,7 @@ class ZhengConfig:
         if obj is None:
             print(f"  • 控制器 {full_child} 不存在，跳过父子设置")
             return
-        if obj.parent != parent_obj:
-            obj.parent = parent_obj
+        object_utils.parent_to(parent_obj, obj)
         print(f"  ✓ {full_child} → {parent_obj.name}")
 
     def _setup_special_controllers(self) -> None:
@@ -307,9 +306,8 @@ class ZhengConfig:
 
             # 2. Look_At 为 Middle_Hand 的子级
             print("\n设置 Look_At 父子关系...")
-            if look_at_obj.parent != middle_hand_obj:
-                look_at_obj.parent = middle_hand_obj
-                print("  ✓ 已设置 Look_At 为 Middle_Hand 的子级")
+            object_utils.parent_to(middle_hand_obj, look_at_obj)
+            print("  ✓ 已设置 Look_At 为 Middle_Hand 的子级（父级逆矩阵为单位阵）")
 
             # 3. Head_Control 添加 TrackTo 约束器（目标是 Look_At）
             print("\n设置 Head_Control 约束器...")
@@ -481,6 +479,8 @@ class ZhengConfig:
 
         # 演奏者根 <缩写>_<名称>（挂接骨骼 / controller_root；乐器不挂根）
         self._organize_performer_root()
+        # 旧文件可能残留“保留变换”式挂父级；重跑 Setup 时统一折回真局部值
+        object_utils.normalize_parent_inverses(addons_collection)
 
         # 打印未使用的控件名称
         if self.pre_obj_names:
@@ -526,8 +526,7 @@ class ZhengConfig:
         for child in list(skeleton.children):
             if child.type == 'MESH':
                 self.move_object_to_collection(child, body_coll)
-                if child.parent != skeleton:
-                    child.parent = skeleton
+                object_utils.parent_to(skeleton, child)
         print(f"  ✓ 骨骼 {skeleton.name} 及其 Mesh 已归位到 {body_coll.name}")
 
     def _organize_instrument(self):

@@ -12,6 +12,7 @@ import bpy  # type: ignore
 
 from ..common import performer_utils
 from ..common import animation_utils
+from .enums import HAND_PIVOT_SHORTS
 
 
 def clear_all_keyframe(collection_names=None, exclude_names=None, suffix=""):
@@ -59,12 +60,23 @@ def driver_protected_object_names(suffix=""):
     return protected_names
 
 
+def _clear_hand_pivot_keyframe_animation(suffix: str = "") -> None:
+    """清掉 HP_L / HP_R 的旧关键帧动作，只保留驱动器。"""
+    for pivot_short in HAND_PIVOT_SHORTS:
+        pivot_obj = bpy.data.objects.get(
+            performer_utils.resolve(pivot_short, suffix))
+        if pivot_obj is None or not pivot_obj.animation_data:
+            continue
+        animation_utils.clear_animation_preserve_drivers(pivot_obj)
+        print(f"  • 已清理 {pivot_obj.name} 的旧关键帧（保留驱动器）")
+
+
 def make_animation_by_path(animation_path: str, suffix: str = "") -> None:
     """根据动画 JSON 批量写入控件 transform 关键帧（位置 + 四元数旋转）
 
     animation JSON 结构：
       {
-        "left_hand_animation":  [{"frame": N, "position": [...], "rotation": [...], "pivot_position": [...]}, ...],
+        "left_hand_animation":  [{"frame": N, "position": [...], "rotation": [...]}, ...],
         "right_hand_animation": [...],
         "left_foot_animation":  [{"frame": N, "position": [...], "rotation": [...]},...],
         "right_foot_animation": [...],
@@ -74,6 +86,8 @@ def make_animation_by_path(animation_path: str, suffix: str = "") -> None:
     """
     with open(animation_path, "r") as f:
         animation_data = json.load(f)
+
+    _clear_hand_pivot_keyframe_animation(suffix)
 
     object_data = {}
     previous_quaternions = {}
@@ -100,12 +114,10 @@ def make_animation_by_path(animation_path: str, suffix: str = "") -> None:
     for d in animation_data.get("left_hand_animation", []):
         f = int(d["frame"])
         _add("H_L",  f, d.get("position"), d.get("rotation"))
-        _add("HP_L", f, d.get("pivot_position"))
 
     for d in animation_data.get("right_hand_animation", []):
         f = int(d["frame"])
         _add("H_R",  f, d.get("position"), d.get("rotation"))
-        _add("HP_R", f, d.get("pivot_position"))
 
     for d in animation_data.get("left_foot_animation", []):
         f = int(d["frame"])

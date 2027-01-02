@@ -71,8 +71,7 @@ class WindRiseConfig:
         for child in list(skeleton.children):
             if child.type == "MESH":
                 object_utils.move_object_to_collection(child, body_coll)
-                if child.parent != skeleton:
-                    child.parent = skeleton
+                object_utils.parent_to(skeleton, child)
 
     def _organize_instrument(self):
         if not self.suffix:
@@ -135,14 +134,14 @@ class WindRiseConfig:
         cr = self.obj("controller_root")
         cro = self.obj("controller_root_offset")
         if cr and cro:
-            cro.parent = cr
+            object_utils.parent_to(cr, cro)
 
         # 手部控制器（父级 = controller_root_offset）
         for ctrl_short in iter_hand_controllers():
             self._make_obj(ctrl_short, "cube", hand_coll, size=0.04)
             o = self.obj(ctrl_short)
             if o and cro:
-                o.parent = cro
+                object_utils.parent_to(cro, o)
 
         # ext 辅助控件（父级 = controller_root_offset）
         for hand in HANDS:
@@ -151,7 +150,7 @@ class WindRiseConfig:
                 self._make_obj(ext_short, "cube", hand_coll, size=0.03)
                 o = self.obj(ext_short)
                 if o and cro:
-                    o.parent = cro
+                    object_utils.parent_to(cro, o)
 
         # pole 控件（父级 = 对应 ext）
         for hand in HANDS:
@@ -162,7 +161,9 @@ class WindRiseConfig:
                 ext_short = f"ext_{base}_{hand}"
                 ext_obj = self.obj(ext_short)
                 if pole:
-                    pole.parent = ext_obj if ext_obj else cro
+                    pole_parent = ext_obj if ext_obj else cro
+                    if pole_parent is not None:
+                        object_utils.parent_to(pole_parent, pole)
 
         # 脚部控制器（父级由 _organize_performer_root 挂接）
         for ctrl_short in iter_foot_controllers():
@@ -172,7 +173,7 @@ class WindRiseConfig:
         self._make_obj("Head_Control", "sphere", head_coll, size=0.05)
         head = self.obj("Head_Control")
         if head and cr:
-            head.parent = cr
+            object_utils.parent_to(cr, head)
 
         # Breath_Control（父级由 _organize_performer_root 挂接）
         self._make_obj("Breath_Control", "sphere", breath_coll, size=0.05)
@@ -220,6 +221,8 @@ class WindRiseConfig:
         self.add_ext_drivers()
         self.add_head_recorders()
         self._organize_performer_root()
+        addons_collection = self._get_addons_collection()
+        object_utils.normalize_parent_inverses(addons_collection)
         return True
 
     # ── 演奏者设置（乐器类型、音域）存骨骼 ───────────────────────

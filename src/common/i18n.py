@@ -1120,12 +1120,12 @@ _DICT: dict[str, dict[str, str]] = {
     "骨骼与控制器的映射关系列表": {
         "zh": "骨骼与控制器的映射关系列表",
         "en": "List of bone-to-controller mappings"},
-    "说明：清理旧版 H_rotation_* / F_rotation_* 残留键": {
-        "zh": "说明：清理旧版 H_rotation_* / F_rotation_* 残留键",
-        "en": "Note: cleans up legacy H_rotation_* / F_rotation_* leftover keys"},
-    "只保留新格式：H_L / H_R / F_L / F_R": {
-        "zh": "只保留新格式：H_L / H_R / F_L / F_R",
-        "en": "Keeps only the new format: H_L / H_R / F_L / F_R"},
+    "说明：清理旧版 H_rotation_* / F_rotation_* 与旧 HP 状态记录": {
+        "zh": "说明：清理旧版 H_rotation_* / F_rotation_* 与旧 HP 状态记录",
+        "en": "Note: cleans up legacy H_rotation_* / F_rotation_* keys and old per-state HP records"},
+    "只保留新格式：H_L / H_R / F_L / F_R（HP 只随导出导入记录一次）": {
+        "zh": "只保留新格式：H_L / H_R / F_L / F_R（HP 只随导出导入记录一次）",
+        "en": "Keeps only the new format: H_L / H_R / F_L / F_R (HP is recorded once on export/import)"},
     "这个操作不会修改当前的新状态结构": {
         "zh": "这个操作不会修改当前的新状态结构",
         "en": "This operation does not modify the current state structure"},

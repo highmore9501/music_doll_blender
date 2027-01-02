@@ -1,0 +1,8 @@
+{
+  "_comment": "复制成 morph_curve_config.json（与 morph_curve_sync.py 放同一目录），按本次要检查的 Mesh 改。先在 check 模式看报告，确认要补才改 mode=fix。",
+  "mesh": "/Game/MyCharacters/Example/Example_Body",
+  "skeleton": "",
+  "control_rig": "",
+  "expected_morphs": [],
+  "mode": "check"
+}

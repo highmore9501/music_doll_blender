@@ -125,7 +125,10 @@ BB_<角色名>                    ← 乐器演员（BeatBloomUnreal；手风琴
 - 乐器专属差异（钢琴 / 提琴）看 [references/keyripple.md](references/keyripple.md)、
   [references/stringflow.md](references/stringflow.md)；**当前版钢琴先读**
   [references/keyripple-elbow-controls.md](references/keyripple-elbow-controls.md)
-  （pelvis / elbow / ext_elbow、schema v2）；新增乐器也放 `references/`，不往主文件里塞。
+  （pelvis / elbow / ext_elbow、schema v2）；**鼓组（BeatBloom）先读**
+  [references/beatbloom-shoulder-controls.md](references/beatbloom-shoulder-controls.md)
+  （upper_body / 左右肩部锚点 / ext_shoulder / HP 单次记录）；新增乐器也放 `references/`，
+  不往主文件里塞。
 
 ### 3.1 人物自己带的约束也要一起搬
 

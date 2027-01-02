@@ -250,8 +250,7 @@ def organize_performer_objects(collection: bpy.types.Collection, suffix: str,
             if child.type == "MESH":
                 _apply_suffix_to_object(child, suffix)
                 object_utils.move_object_to_collection(child, body_coll)
-                if child.parent != skeleton:
-                    child.parent = skeleton
+                object_utils.parent_to(skeleton, child)
     if instrument is not None:
         _apply_suffix_to_object(instrument, suffix)
         object_utils.move_object_to_collection(instrument, inst_coll)
